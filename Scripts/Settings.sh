@@ -61,16 +61,20 @@ rm -rf target/linux/generic/patches-7.3
 [ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 target/linux/generic/
 rm -rf /tmp/k73
 
-# 同步校验 Linux 7.3.x 官方真实 SHA256 哈希
+# 同步校验 Linux 7.3.9 官方真实 SHA256 哈希
 K73_FILE=""
 [ -f target/linux/generic/kernel-7.3 ] && K73_FILE="target/linux/generic/kernel-7.3"
 [ -z "$K73_FILE" ] && [ -f include/kernel-7.3 ] && K73_FILE="include/kernel-7.3"
 if [ -n "$K73_FILE" ]; then
+  sed -i 's/^LINUX_VERSION-7\.3.*/LINUX_VERSION-7.3 = .9/' "$K73_FILE"
   KVER_73=$(grep -oP '^LINUX_VERSION-7\.3\s*=\s*\K.*' "$K73_FILE" | tr -d '[:space:]')
   if [ -n "$KVER_73" ]; then
     REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc | grep "linux-7.3${KVER_73}.tar.xz" | awk '{print $1}')
     echo "Fetched linux-7.3${KVER_73}.tar.xz SHA256: $REAL_HASH"
-    [ -n "$REAL_HASH" ] && sed -i "s/^LINUX_KERNEL_HASH-7\.3.*/LINUX_KERNEL_HASH-7.3${KVER_73} = ${REAL_HASH}/" "$K73_FILE"
+    if [ -n "$REAL_HASH" ]; then
+      sed -i '/^LINUX_KERNEL_HASH-7\.3/d' "$K73_FILE"
+      echo "LINUX_KERNEL_HASH-7.3${KVER_73} = ${REAL_HASH}" >> "$K73_FILE"
+    fi
   fi
 fi
 
@@ -81,9 +85,13 @@ cp -f target/linux/qualcommbe/config-6.18 target/linux/qualcommbe/config-7.3
 sed -i 's/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
 sed -i 's/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
 
+# 移除与 Linux 7.3 上游冲突的高通公版 RDP433 补丁（不影响 SBE1V1K）
+rm -f target/linux/qualcommbe/patches-7.3/0349-arm64-dts-ipq9574-rdp433-ports.patch
+
 # 开启测试内核编译开关
 echo "CONFIG_TESTING_KERNEL=y" >> ./.config
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
+
 
