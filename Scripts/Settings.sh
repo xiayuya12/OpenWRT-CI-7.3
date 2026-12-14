@@ -51,15 +51,39 @@ if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
 		echo "qualcommax set up nowifi successfully!"
 	fi
 fi
-# 自动同步 Linux 6.18.67 官方真实 SHA256 哈希
-KVER_618=$(grep -oP '^LINUX_VERSION-6\.18\s*=\s*\K.*' target/linux/generic/kernel-6.18 | tr -d ' ')
-if [ -n "$KVER_618" ]; then
-  REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc | grep "linux-6.18${KVER_618}.tar.xz" | awk '{print $1}')
-  echo "Fetched linux-6.18${KVER_618}.tar.xz SHA256: $REAL_HASH"
-  [ -n "$REAL_HASH" ] && sed -i "s/^LINUX_KERNEL_HASH-6\.18.*/LINUX_KERNEL_HASH-6.18${KVER_618} = $REAL_HASH/" target/linux/generic/kernel-6.18
+# === 切换至 Linux 7.3.8 通用底座并迁移 qualcommbe 平台 ===
+echo "Injecting Linux 7.3 generic base..."
+git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
+[ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 include/
+[ -f /tmp/k73/target/linux/generic/kernel-7.3 ] && cp -f /tmp/k73/target/linux/generic/kernel-7.3 target/linux/generic/
+[ -f /tmp/k73/target/linux/generic/config-7.3 ] && cp -f /tmp/k73/target/linux/generic/config-7.3 target/linux/generic/
+rm -rf target/linux/generic/patches-7.3
+[ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 target/linux/generic/
+rm -rf /tmp/k73
+
+# 同步校验 Linux 7.3.x 官方真实 SHA256 哈希
+K73_FILE=""
+[ -f target/linux/generic/kernel-7.3 ] && K73_FILE="target/linux/generic/kernel-7.3"
+[ -z "$K73_FILE" ] && [ -f include/kernel-7.3 ] && K73_FILE="include/kernel-7.3"
+if [ -n "$K73_FILE" ]; then
+  KVER_73=$(grep -oP '^LINUX_VERSION-7\.3\s*=\s*\K.*' "$K73_FILE" | tr -d '[:space:]')
+  if [ -n "$KVER_73" ]; then
+    REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc | grep "linux-7.3${KVER_73}.tar.xz" | awk '{print $1}')
+    echo "Fetched linux-7.3${KVER_73}.tar.xz SHA256: $REAL_HASH"
+    [ -n "$REAL_HASH" ] && sed -i "s/^LINUX_KERNEL_HASH-7\.3.*/LINUX_KERNEL_HASH-7.3${KVER_73} = ${REAL_HASH}/" "$K73_FILE"
+  fi
 fi
 
+# 自动复制 qualcommbe 6.18 补丁与配置为 7.3 并切换内核版本
+rm -rf target/linux/qualcommbe/patches-7.3
+cp -rf target/linux/qualcommbe/patches-6.18 target/linux/qualcommbe/patches-7.3
+cp -f target/linux/qualcommbe/config-6.18 target/linux/qualcommbe/config-7.3
+sed -i 's/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
+sed -i 's/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
+
+# 开启测试内核编译开关
+echo "CONFIG_TESTING_KERNEL=y" >> ./.config
+
 # 同步修改三频 MLO 默认密码
-[ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/g" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
-# 移除 Linux 6.18.67 上游已合入的冲突补丁
-rm -f target/linux/generic/pending-6.18/791-tg3-Fix-DMA-allocations-on-57766-devices.patch
+[ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
+
