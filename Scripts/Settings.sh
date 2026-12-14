@@ -86,7 +86,12 @@ sed -i 's/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=7.3/g' target/linux/qualcommbe
 sed -i 's/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
 
 # 移除与 Linux 7.3 上游冲突的高通公版 RDP433 补丁（不影响 SBE1V1K）
+# 移除与 Linux 7.3 上游冲突的高通公版 RDP433 及 IPQ5332 设备树片段（不影响 SBE1V1K IPQ9574）
 rm -f target/linux/qualcommbe/patches-7.3/0349-arm64-dts-ipq9574-rdp433-ports.patch
+awk '/^diff --git a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^diff --git /{skip=0} !skip' \
+  target/linux/qualcommbe/patches-7.3/0363-clk-ipq5332-nss-controller.patch > /tmp/0363.patch && \
+  mv /tmp/0363.patch target/linux/qualcommbe/patches-7.3/0363-clk-ipq5332-nss-controller.patch
+
 
 # 开启测试内核编译开关
 echo "CONFIG_TESTING_KERNEL=y" >> ./.config
