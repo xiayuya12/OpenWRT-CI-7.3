@@ -145,6 +145,12 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
 +#define DSA_TAG_PROTO_RTL837X_8021AD 9991
 +#define DSA_TAG_PROTO_QCA_4B 9992
 +#define DSA_TAG_PROTO_QCA_8021Q 9993
+--- a/drivers/net/ethernet/qualcomm/ppe/edma_port.c
++++ b/drivers/net/ethernet/qualcomm/ppe/edma_port.c
+@@ -10,2 +10,3 @@
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#define limit max_size
 EOF
 
 
