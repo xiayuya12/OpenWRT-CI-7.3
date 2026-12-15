@@ -137,6 +137,14 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
 +	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
 +static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
 +static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -30,2 +30,5 @@
+ #include <net/devlink.h>
+ #include <net/switchdev.h>
++#define DSA_TAG_PROTO_RTL837X_8021AD 9991
++#define DSA_TAG_PROTO_QCA_4B 9992
++#define DSA_TAG_PROTO_QCA_8021Q 9993
 EOF
 
 
