@@ -96,6 +96,7 @@ rm -f target/linux/qualcommbe/patches-7.3/2029-arm64-dts-qcom-qpic-nand-topology
 rm -f target/linux/qualcommbe/patches-7.3/2050-arm64-dts-qcom-add-wifi-node-for-IPQ5332-based-RDP44.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*ipq5332*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*IPQ5332*.patch
+rm -f target/linux/qualcommbe/patches-7.3/0699-net-ppe-keep-rtl837x-conduit-vlan-parsing-active.patch
 # 仅剥离 0663 补丁中对 ipq5332.dtsi 的修改，保留核心 PPE Direct Switch 驱动
 awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
   target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch > /tmp/0663.patch && \
@@ -110,6 +111,26 @@ if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-
   ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
   mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
 fi
+# 自动为 ppe_flowtable.c 注入 IPv6 隧道与 PPP 通道通知的兼容空桩（零行号依赖）
+cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat.patch
+--- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
++++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+@@ -15,6 +15,15 @@
+ #include <linux/platform_device.h>
+ #include <linux/ppp_channel.h>
+
++struct ip6_tnl_flow_offload_key { __be32 addr; __be16 port; bool encap; };
++struct ip6_tnl_flow_offload_info { int dummy; };
++static inline int dev_ip6_tnl_flow_offload(struct net_device *dev,
++	struct ip6_tnl_flow_offload_key *key, struct ip6_tnl_flow_offload_info *info)
++{ return -EOPNOTSUPP; }
++static inline int ppp_register_channel_notifier(struct notifier_block *nb) { return 0; }
++static inline int ppp_unregister_channel_notifier(struct notifier_block *nb) { return 0; }
++
+ #include "ppe.h"
+ #include "ppe_config.h"
+ #include "ppe_debugfs.h"
+EOF
 
 
 
