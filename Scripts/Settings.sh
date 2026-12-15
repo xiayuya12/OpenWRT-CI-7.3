@@ -111,20 +111,27 @@ if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-
   ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
   mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
 fi
-# 自动为 ppe_flowtable.c 注入 IPv6 隧道与 PPP 通道通知的兼容空桩（零行号依赖，免手动空格对齐）
-mkdir -p target/linux/qualcommbe/files/drivers/net/ethernet/qualcomm/ppe
+# 自动为 ppe_flowtable.c 注入 IPv6 隧道与 PPP 通道通知的兼容空桩
 cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat.patch
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -15,2 +15,7 @@
+@@ -15,2 +15,14 @@
  #include <linux/platform_device.h>
  #include <linux/ppp_channel.h>
++#include <linux/notifier.h>
++#include <linux/ipv6.h>
 +struct ip6_tnl_flow_offload_key { __be32 addr; __be16 port; bool encap; };
-+struct ip6_tnl_flow_offload_info { int dummy; };
-+static inline int dev_ip6_tnl_flow_offload(struct net_device *dev, struct ip6_tnl_flow_offload_key *key, struct ip6_tnl_flow_offload_info *info) { return -EOPNOTSUPP; }
-+static inline int ppp_register_channel_notifier(struct notifier_block *nb) { return 0; }
-+static inline int ppp_unregister_channel_notifier(struct notifier_block *nb) { return 0; }
++struct ip6_tnl_flow_offload_info {
++	struct in6_addr local, remote;
++	int link; u8 hop_limit; u32 mtu;
++};
++static inline int dev_ip6_tnl_flow_offload(struct net_device *d,
++	struct ip6_tnl_flow_offload_key *k,
++	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
++static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
++static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
 EOF
+
 
 
 
