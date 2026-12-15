@@ -111,15 +111,22 @@ if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-
   ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
   mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
 fi
-# 自动为 ppe_flowtable.c 注入 IPv6 隧道与 PPP 通道通知的兼容空桩
+# 自动为 ppe_flowtable.c 注入兼容空桩与 Linux 7.3 结构体字段映射
 cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat.patch
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -15,2 +15,14 @@
+@@ -15,2 +15,21 @@
  #include <linux/platform_device.h>
  #include <linux/ppp_channel.h>
 +#include <linux/notifier.h>
 +#include <linux/ipv6.h>
++#define PPP_CHANNEL_CONNECT 0
++#define PPP_CHANNEL_DISCONNECT 1
++#define DSA_TAG_PROTO_RTL837X_8021AD 9991
++#define DSA_TAG_PROTO_QCA_4B 9992
++#define DSA_TAG_PROTO_QCA_8021Q 9993
++#define tunnel_type id
++#define ieee80211_ptr dev.platform_data
 +struct ip6_tnl_flow_offload_key { __be32 addr; __be16 port; bool encap; };
 +struct ip6_tnl_flow_offload_info {
 +	struct in6_addr local, remote;
@@ -131,6 +138,7 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
 +static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
 +static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
 EOF
+
 
 
 
