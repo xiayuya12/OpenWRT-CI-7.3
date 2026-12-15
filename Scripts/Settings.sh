@@ -85,11 +85,13 @@ cp -f target/linux/qualcommbe/config-6.18 target/linux/qualcommbe/config-7.3
 sed -i 's/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
 sed -i 's/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
 
-# 移除与 Linux 7.3 上游冲突的高通公版 RDP433 及冗余 IPQ5332 平台补丁（不影响 SBE1V1K IPQ9574）
+# 移除与 Linux 7.3 上游冲突的高通公版 RDP433、冗余 IPQ5332 及 QCA8K DSA 补丁（不影响 SBE1V1K IPQ9574）
 rm -f target/linux/qualcommbe/patches-7.3/0349-arm64-dts-ipq9574-rdp433-ports.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-clk-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-phy-qcom-add-ipq5332-*.patch
+rm -f target/linux/qualcommbe/patches-7.3/0386-net-dsa-qca-8021q-service-tags.patch
+
 
 
 
