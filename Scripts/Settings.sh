@@ -90,7 +90,7 @@ rm -f target/linux/qualcommbe/patches-7.3/0349-arm64-dts-ipq9574-rdp433-ports.pa
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-clk-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-phy-qcom-add-ipq5332-*.patch
-rm -f target/linux/qualcommbe/patches-7.3/0386-net-dsa-qca-8021q-service-tags.patch
+rm -f target/linux/qualcommbe/patches-7.3/*-net-dsa-*.patch
 
 
 
