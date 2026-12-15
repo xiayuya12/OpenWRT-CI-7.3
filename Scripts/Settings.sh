@@ -92,6 +92,10 @@ rm -f target/linux/qualcommbe/patches-7.3/*-clk-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-phy-qcom-add-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-net-dsa-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/0609-net-clear-routed-dsa-offload-mark.patch
+# 仅剥离 0663 补丁中对 ipq5332.dtsi 的修改，保留核心 PPE Direct Switch 驱动
+awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
+  target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch > /tmp/0663.patch && \
+  mv /tmp/0663.patch target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch
 
 
 
