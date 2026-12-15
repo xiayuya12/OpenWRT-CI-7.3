@@ -91,6 +91,8 @@ rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-clk-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-phy-qcom-add-ipq5332-*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-net-dsa-*.patch
+rm -f target/linux/qualcommbe/patches-7.3/0609-net-clear-routed-dsa-offload-mark.patch
+
 
 
 
