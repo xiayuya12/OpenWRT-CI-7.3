@@ -96,7 +96,16 @@ rm -f target/linux/qualcommbe/patches-7.3/0609-net-clear-routed-dsa-offload-mark
 awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
   target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch > /tmp/0663.patch && \
   mv /tmp/0663.patch target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch
-
+# 修复 2010-03 补丁在 Linux 7.3 mdt_loader.h 第 15 行的前置声明偏移冲突（保留核心 WCSS userpd 启动参数驱动）
+if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch ]; then
+  awk '
+    /^--- a\/include\/linux\/soc\/qcom\/mdt_loader\.h/ { in_hdr=1; hunk=0 }
+    /^--- a\// && !/mdt_loader\.h/ { in_hdr=0 }
+    in_hdr && /^@@ / { hunk++; if (hunk==1) { skip=1; next } else { skip=0 } }
+    !skip { print }
+  ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
+  mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
+fi
 
 
 
