@@ -2,16 +2,30 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 VIKINGYFY
 
-#移除luci-app-attendedsysupgrade
+# === 全局内核版本变量（日后切 7.4 只需修改这两行） ===
+TARGET_KVER_MAJOR="7.3"
+TARGET_KVER_PATCH=".9"
+
+# === 第二阶段专用：make defconfig 之后锁定最终 .config，防止配置被重置 ===
+if [ "$1" = "--lock-config" ]; then
+  echo "Locking final .config overrides after defconfig..."
+  sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
+  echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
+  sed -i '/CONFIG_PACKAGE_kmod-crypto-ghash/d' ./.config
+  exit 0
+fi
+
+# === 第一阶段：源码、补丁与基础配置注入 ===
+# 移除 luci-app-attendedsysupgrade
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
-#修改默认主题
+# 修改默认主题
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
-#修改immortalwrt.lan关联IP
+# 修改 immortalwrt.lan 关联 IP
 find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
-#添加编译日期标识
+# 添加编译日期标识
 find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s/(\(luciversion || ''\))/(\1) + (' \/ $WRT_MARK-$WRT_DATE')/g" {} +
 
-#修改默认WIFI账号密码
+# 修改默认 WIFI 账号密码
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 ROUTER_TOOL="./package/emortal/luci-app-router-tool/root/etc/config/router-tool"
 for file in "$ROUTER_TOOL" "$WIFI_UC"; do
@@ -19,104 +33,93 @@ for file in "$ROUTER_TOOL" "$WIFI_UC"; do
 done
 
 CFG_FILE="./package/base-files/files/bin/config_generate"
-#修改默认IP地址
 sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" $CFG_FILE
-#修改默认主机名
 sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" $CFG_FILE
 
-#配置文件修改
-echo "CONFIG_PACKAGE_luci=y" >> ./.config
-echo "CONFIG_LUCI_LANG_zh_Hans=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y" >> ./.config
+# 配置文件修改
+{
+  echo "CONFIG_PACKAGE_luci=y"
+  echo "CONFIG_LUCI_LANG_zh_Hans=y"
+  echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y"
+  echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y"
+  echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y"
+  echo "CONFIG_TESTING_KERNEL=y"
+  echo "CONFIG_IGNORE_ERRORS=y"
+} >> ./.config
 
-#引入私有扩展配置
 if [ -f "$GITHUB_WORKSPACE/Config/PRIVATE.txt" ]; then
 	echo "Applying private configurations from PRIVATE.txt..."
 	cat $GITHUB_WORKSPACE/Config/PRIVATE.txt >> ./.config
 fi
 
-#手动调整的插件
 if [ -n "$WRT_PACKAGE" ]; then
 	echo -e "$WRT_PACKAGE" >> ./.config
 fi
 
-#高通平台调整
-DTS_PATH="./target/linux/qualcommax/dts/"
-if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
-	#无WIFI配置调整Q6大小
-	if [[ "$WRT_WIFI" == "WIFI-NO" ]]; then
-		find $DTS_PATH -type f ! -iname '*nowifi*' -exec sed -i 's/ipq\(6018\|8074\).dtsi/ipq\1-nowifi.dtsi/g' {} +
-		echo "qualcommax set up nowifi successfully!"
-	fi
-fi
-
-# === 切换至 Linux 7.3.9 通用底座并迁移 qualcommbe 平台 ===
-echo "Injecting Linux 7.3 generic base..."
+# === 注入 Linux 7.x 通用底座并迁移 qualcommbe 平台 ===
+echo "Injecting Linux ${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} generic base..."
 git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
-[ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 include/
-[ -f /tmp/k73/target/linux/generic/kernel-7.3 ] && cp -f /tmp/k73/target/linux/generic/kernel-7.3 target/linux/generic/
-[ -f /tmp/k73/target/linux/generic/config-7.3 ] && cp -f /tmp/k73/target/linux/generic/config-7.3 target/linux/generic/
-rm -rf target/linux/generic/patches-7.3
-[ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 target/linux/generic/
+[ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 "include/kernel-${TARGET_KVER_MAJOR}"
+[ -f /tmp/k73/target/linux/generic/kernel-7.3 ] && cp -f /tmp/k73/target/linux/generic/kernel-7.3 "target/linux/generic/kernel-${TARGET_KVER_MAJOR}"
+[ -f /tmp/k73/target/linux/generic/config-7.3 ] && cp -f /tmp/k73/target/linux/generic/config-7.3 "target/linux/generic/config-${TARGET_KVER_MAJOR}"
+rm -rf "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
+[ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
 rm -rf /tmp/k73
 
-# 同步校验 Linux 7.3.9 官方真实 SHA256 哈希
-K73_FILE=""
-[ -f target/linux/generic/kernel-7.3 ] && K73_FILE="target/linux/generic/kernel-7.3"
-[ -z "$K73_FILE" ] && [ -f include/kernel-7.3 ] && K73_FILE="include/kernel-7.3"
-if [ -n "$K73_FILE" ]; then
-  sed -i 's/^LINUX_VERSION-7\.3.*/LINUX_VERSION-7.3 = .9/' "$K73_FILE"
-  KVER_73=$(grep -oP '^LINUX_VERSION-7\.3\s*=\s*\K.*' "$K73_FILE" | tr -d '[:space:]')
-  if [ -n "$KVER_73" ]; then
-    REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc | grep "linux-7.3${KVER_73}.tar.xz" | awk '{print $1}')
-    echo "Fetched linux-7.3${KVER_73}.tar.xz SHA256: $REAL_HASH"
-    if [ -n "$REAL_HASH" ]; then
-      sed -i '/^LINUX_KERNEL_HASH-7\.3/d' "$K73_FILE"
-      echo "LINUX_KERNEL_HASH-7.3${KVER_73} = ${REAL_HASH}" >> "$K73_FILE"
-    fi
+# 同步校验 Linux 官方真实 SHA256 哈希
+KVER_FILE=""
+[ -f "target/linux/generic/kernel-${TARGET_KVER_MAJOR}" ] && KVER_FILE="target/linux/generic/kernel-${TARGET_KVER_MAJOR}"
+[ -z "$KVER_FILE" ] && [ -f "include/kernel-${TARGET_KVER_MAJOR}" ] && KVER_FILE="include/kernel-${TARGET_KVER_MAJOR}"
+if [ -n "$KVER_FILE" ]; then
+  sed -i "s/^LINUX_VERSION-.*/LINUX_VERSION-${TARGET_KVER_MAJOR} = ${TARGET_KVER_PATCH}/" "$KVER_FILE"
+  REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc | grep "linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz" | awk '{print $1}')
+  echo "Fetched linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz SHA256: $REAL_HASH"
+  if [ -n "$REAL_HASH" ]; then
+    sed -i "/^LINUX_KERNEL_HASH-/d" "$KVER_FILE"
+    echo "LINUX_KERNEL_HASH-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} = ${REAL_HASH}" >> "$KVER_FILE"
   fi
 fi
 
-# 自动复制 qualcommbe 6.18 补丁与配置为 7.3 并切换内核版本
-rm -rf target/linux/qualcommbe/patches-7.3
-cp -rf target/linux/qualcommbe/patches-6.18 target/linux/qualcommbe/patches-7.3
-cp -f target/linux/qualcommbe/config-6.18 target/linux/qualcommbe/config-7.3
-sed -i 's/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
-sed -i 's/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=7.3/g' target/linux/qualcommbe/Makefile
+# 自动复制 qualcommbe 6.18 补丁与配置并切换内核版本
+PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
+rm -rf "$PATCH_DIR"
+cp -rf target/linux/qualcommbe/patches-6.18 "$PATCH_DIR"
+cp -f target/linux/qualcommbe/config-6.18 "target/linux/qualcommbe/config-${TARGET_KVER_MAJOR}"
+sed -i "s/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
+sed -i "s/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 
-# 移除与 Linux 7.3 上游冲突的高通公版 RDP433、冗余 IPQ5332 及 QCA8K DSA 补丁（不影响 SBE1V1K IPQ9574）
-rm -f target/linux/qualcommbe/patches-7.3/0349-arm64-dts-ipq9574-rdp433-ports.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-ipq5332-*.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-clk-ipq5332-*.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-phy-qcom-add-ipq5332-*.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-net-dsa-*.patch
-rm -f target/linux/qualcommbe/patches-7.3/0609-net-clear-routed-dsa-offload-mark.patch
-rm -f target/linux/qualcommbe/patches-7.3/2029-arm64-dts-qcom-qpic-nand-topology.patch
-rm -f target/linux/qualcommbe/patches-7.3/2050-arm64-dts-qcom-add-wifi-node-for-IPQ5332-based-RDP44.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*ipq5332*.patch
-rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*IPQ5332*.patch
-rm -f target/linux/qualcommbe/patches-7.3/0699-net-ppe-keep-rtl837x-conduit-vlan-parsing-active.patch
+# 移除与 Linux 7.x 上游冲突的公版 RDP433、冗余 IPQ5332 及 QCA8K DSA 补丁（保留 SBE1V1K IPQ9574）
+rm -f "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch
+rm -f "$PATCH_DIR"/*-arm64-dts-qcom-*ipq5332*.patch
+rm -f "$PATCH_DIR"/*-arm64-dts-qcom-*IPQ5332*.patch
+rm -f "$PATCH_DIR"/*-clk-ipq5332-*.patch
+rm -f "$PATCH_DIR"/*-phy-qcom-add-ipq5332-*.patch
+rm -f "$PATCH_DIR"/*-net-dsa-*.patch
+rm -f "$PATCH_DIR"/0609-net-clear-routed-dsa-offload-mark.patch
+rm -f "$PATCH_DIR"/2029-arm64-dts-qcom-qpic-nand-topology.patch
+rm -f "$PATCH_DIR"/2050-arm64-dts-qcom-add-wifi-node-for-IPQ5332-based-RDP44.patch
+rm -f "$PATCH_DIR"/0699-net-ppe-keep-rtl837x-conduit-vlan-parsing-active.patch
 
-# 仅剥离 0663 补丁中对 ipq5332.dtsi 的修改，保留核心 PPE Direct Switch 驱动
-awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
-  target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch > /tmp/0663.patch && \
-  mv /tmp/0663.patch target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch
+# 剥离 0663 补丁中对 ipq5332.dtsi 的修改
+if [ -f "$PATCH_DIR/0663-net-ppe-direct-switch-transport.patch" ]; then
+  awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
+    "$PATCH_DIR/0663-net-ppe-direct-switch-transport.patch" > /tmp/0663.patch && \
+    mv /tmp/0663.patch "$PATCH_DIR/0663-net-ppe-direct-switch-transport.patch"
+fi
 
-# 修复 2010-03 补丁在 Linux 7.3 mdt_loader.h 第 15 行的前置声明偏移冲突（保留核心 WCSS userpd 启动参数驱动）
-if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch ]; then
+# 修复 2010-03 补丁在 mdt_loader.h 第 15 行的偏移冲突
+if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
   awk '
     /^--- a\/include\/linux\/soc\/qcom\/mdt_loader\.h/ { in_hdr=1; hunk=0 }
     /^--- a\// && !/mdt_loader\.h/ { in_hdr=0 }
     in_hdr && /^@@ / { hunk++; if (hunk==1) { skip=1; next } else { skip=0 } }
     !skip { print }
-  ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
-  mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
+  ' "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" > /tmp/2010-03.patch && \
+    mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 自动为 ppe_flowtable.c 注入兼容空桩与 Linux 7.3 结构体字段映射
-cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat.patch
+# 为高通 PPE 流表卸载注入 Linux 7.x 兼容空桩与结构体映射
+cat << 'EOF' > "$PATCH_DIR/9999-fix-ppe-flowtable-compat.patch"
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 @@ -15,2 +15,21 @@
@@ -163,24 +166,31 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
 +ssize_t qcom_mdt_get_file_size(const struct firmware *fw);
 EOF
 
-# 开启测试内核与构建容错开关
-echo "CONFIG_TESTING_KERNEL=y" >> ./.config
-echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
+# 修复 gpio-button-hotplug 在 Linux 7.x 下的符号移除问题
+[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && \
+  sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
+  package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
-# 修复 Linux 7.3 移除 broadcast_uevent 与未导出 uevent_next_seqnum 导致的 gpio-button-hotplug 报错
-[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
+# 修复 Linux 7.x 密码学模块迁移与内建清理（同时移除 define 块与 $(eval ...) 调用）
+CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
+if [ -f "$CRYPTO_MK" ]; then
+  sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
+  sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' "$CRYPTO_MK"
+  sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' "$CRYPTO_MK"
 
-# 修复 Linux 7.3 密码学算法迁移至 lib/crypto/ 导致的路径与打包报错
-if [ -f package/kernel/linux/modules/crypto.mk ]; then
-  sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' package/kernel/linux/modules/crypto.mk
-  sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' package/kernel/linux/modules/crypto.mk
-  sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' package/kernel/linux/modules/crypto.mk
-  # 移除已内建进 Linux 7.3 内核的 crypto-ghash 独立模块打包定义，防止 make defconfig 重新勾选
-  sed -i '/define KernelPackage\/crypto-ghash/,/endef/d' package/kernel/linux/modules/crypto.mk
+  # 完整剔除已内建进 Linux 7.x 内核的 crypto-ghash 定义块及尾部 $(eval ...) 调用
+  awk '
+    /^define KernelPackage\/crypto-ghash$/ { skip=1; next }
+    skip && /^endef$/ { skip=0; next }
+    /\$\(eval \$\(call KernelPackage,crypto-ghash\)\)/ { next }
+    !skip { print }
+  ' "$CRYPTO_MK" > /tmp/crypto.mk && mv /tmp/crypto.mk "$CRYPTO_MK"
 fi
 
-# 全局兜底：将 include/kernel.mk 中所有缺失 .ko 的致命错误降级为警告跳过（兼容单/双美元符号）
-[ -f include/kernel.mk ] && sed -i 's/\$\$(error module/\$\$(warning module/g; s/\$(error module/\$(warning module/g' include/kernel.mk
+# 全局兜底：将 include/kernel.mk 中所有缺失 .ko 的致命错误降级为警告跳过
+[ -f include/kernel.mk ] && \
+  sed -i 's/\$\$(error module/\$\$(warning module/g; s/\$(error module/\$(warning module/g' include/kernel.mk
 
 # 同步修改三频 MLO 默认密码
-[ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
+[ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && \
+  sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
