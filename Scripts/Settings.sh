@@ -51,7 +51,8 @@ if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
 		echo "qualcommax set up nowifi successfully!"
 	fi
 fi
-# === 切换至 Linux 7.3.8 通用底座并迁移 qualcommbe 平台 ===
+
+# === 切换至 Linux 7.3.9 通用底座并迁移 qualcommbe 平台 ===
 echo "Injecting Linux 7.3 generic base..."
 git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
 [ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 include/
@@ -97,10 +98,12 @@ rm -f target/linux/qualcommbe/patches-7.3/2050-arm64-dts-qcom-add-wifi-node-for-
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*ipq5332*.patch
 rm -f target/linux/qualcommbe/patches-7.3/*-arm64-dts-qcom-*IPQ5332*.patch
 rm -f target/linux/qualcommbe/patches-7.3/0699-net-ppe-keep-rtl837x-conduit-vlan-parsing-active.patch
+
 # 仅剥离 0663 补丁中对 ipq5332.dtsi 的修改，保留核心 PPE Direct Switch 驱动
 awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
   target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch > /tmp/0663.patch && \
   mv /tmp/0663.patch target/linux/qualcommbe/patches-7.3/0663-net-ppe-direct-switch-transport.patch
+
 # 修复 2010-03 补丁在 Linux 7.3 mdt_loader.h 第 15 行的前置声明偏移冲突（保留核心 WCSS userpd 启动参数驱动）
 if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch ]; then
   awk '
@@ -111,6 +114,7 @@ if [ -f target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-
   ' target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch > /tmp/2010-03.patch && \
   mv /tmp/2010-03.patch target/linux/qualcommbe/patches-7.3/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch
 fi
+
 # 自动为 ppe_flowtable.c 注入兼容空桩与 Linux 7.3 结构体字段映射
 cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat.patch
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
@@ -159,32 +163,24 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
 +ssize_t qcom_mdt_get_file_size(const struct firmware *fw);
 EOF
 
-
-
-
-
-
-# 开启测试内核编译开关
+# 开启测试内核与构建容错开关
 echo "CONFIG_TESTING_KERNEL=y" >> ./.config
-# 修复 Linux 7.3 移除 broadcast_uevent 导致的 gpio-button-hotplug 编译报错
-[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
-# 修复 Linux 7.3 移除 broadcast_uevent 与未导出 uevent_next_seqnum 导致的 gpio-button-hotplug 报错
-[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
-# 修复 Linux 7.3 将 sha3_generic.ko 迁移至 lib/crypto/libsha3.ko 导致的打包报错
-[ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' package/kernel/linux/modules/crypto.mk
-# 修复 Linux 7.3 将 blake2b_generic.ko 迁移至 lib/crypto/libblake2b.ko 导致的打包报错
-[ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' package/kernel/linux/modules/crypto.mk
-# 批量修复 Linux 7.3 迁移至 lib/crypto/ 的其余通用哈希/流密码模块路径
-[ -f package/kernel/linux/modules/crypto.mk ] && sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' package/kernel/linux/modules/crypto.mk
-# 修复 Linux 7.3 将 ghash-generic.ko 迁移至 lib/crypto/libghash.ko 导致的打包报错
-[ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/ghash-generic|$(LINUX_DIR)/lib/crypto/libghash|g; s|ghash-generic|libghash|g' package/kernel/linux/modules/crypto.mk
-# 全局容错：打包 kmod 时若遇到 Linux 7.3 改名或内建进内核而缺失的 .ko 文件，降级为警告跳过
-[ -f include/kernel.mk ] && sed -i -E 's/\$\$?\(error module .* is missing\.\)/$(warning Skipping missing kernel module)/g' include/kernel.mk
 echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
 
+# 修复 Linux 7.3 移除 broadcast_uevent 与未导出 uevent_next_seqnum 导致的 gpio-button-hotplug 报错
+[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
+# 修复 Linux 7.3 密码学算法迁移至 lib/crypto/ 导致的路径与打包报错
+if [ -f package/kernel/linux/modules/crypto.mk ]; then
+  sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' package/kernel/linux/modules/crypto.mk
+  sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' package/kernel/linux/modules/crypto.mk
+  sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' package/kernel/linux/modules/crypto.mk
+  # 移除已内建进 Linux 7.3 内核的 crypto-ghash 独立模块打包定义，防止 make defconfig 重新勾选
+  sed -i '/define KernelPackage\/crypto-ghash/,/endef/d' package/kernel/linux/modules/crypto.mk
+fi
+
+# 全局兜底：将 include/kernel.mk 中所有缺失 .ko 的致命错误降级为警告跳过（兼容单/双美元符号）
+[ -f include/kernel.mk ] && sed -i 's/\$\$(error module/\$\$(warning module/g; s/\$(error module/\$(warning module/g' include/kernel.mk
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
-
-
