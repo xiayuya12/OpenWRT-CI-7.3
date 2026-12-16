@@ -151,6 +151,12 @@ cat << 'EOF' > target/linux/qualcommbe/patches-7.3/9999-fix-ppe-flowtable-compat
  #include <linux/kernel.h>
  #include <linux/module.h>
 +#define limit max_size
+--- a/include/linux/soc/qcom/mdt_loader.h
++++ b/include/linux/soc/qcom/mdt_loader.h
+@@ -10,2 +10,3 @@
+ #include <linux/firmware.h>
+ #include <linux/types.h>
++ssize_t qcom_mdt_get_file_size(const struct firmware *fw);
 EOF
 
 
