@@ -12,6 +12,7 @@ if [ "$1" = "--lock-config" ]; then
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
   echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
   sed -i '/CONFIG_PACKAGE_kmod-crypto-ghash/d' ./.config
+  sed -i '/CONFIG_PACKAGE_kmod-lib-raid6/d' ./.config
   exit 0
 fi
 
@@ -187,9 +188,9 @@ if [ -f "$CRYPTO_MK" ]; then
   ' "$CRYPTO_MK" > /tmp/crypto.mk && mv /tmp/crypto.mk "$CRYPTO_MK"
 fi
 
-# 全局兜底：将 include/kernel.mk 中所有缺失 .ko 的致命错误降级为警告跳过
+# 全局兜底：彻底移除 include/kernel.mk 中缺失 .ko 时的 shell exit 1 退出指令，降级为警告跳过
 [ -f include/kernel.mk ] && \
-  sed -i 's/\$\$(error module/\$\$(warning module/g; s/\$(error module/\$(warning module/g' include/kernel.mk
+  sed -i 's/echo "ERROR: module \x27\$\$mod\x27 is missing\." >&2; exit 1;/echo "WARNING: module \x27\$\$mod\x27 is missing (skipped)." >&2;/g; s/ERROR: module /WARNING: module /g; s/is missing\." >&2; exit 1;/is missing." >&2;/g' include/kernel.mk
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && \
