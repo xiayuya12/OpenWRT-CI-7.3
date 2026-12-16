@@ -174,6 +174,8 @@ echo "CONFIG_TESTING_KERNEL=y" >> ./.config
 [ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' package/kernel/linux/modules/crypto.mk
 # 修复 Linux 7.3 将 blake2b_generic.ko 迁移至 lib/crypto/libblake2b.ko 导致的打包报错
 [ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' package/kernel/linux/modules/crypto.mk
+# 批量修复 Linux 7.3 迁移至 lib/crypto/ 的其余通用哈希/流密码模块路径
+[ -f package/kernel/linux/modules/crypto.mk ] && sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' package/kernel/linux/modules/crypto.mk
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
