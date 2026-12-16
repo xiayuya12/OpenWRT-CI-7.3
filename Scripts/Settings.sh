@@ -168,6 +168,8 @@ EOF
 echo "CONFIG_TESTING_KERNEL=y" >> ./.config
 # 修复 Linux 7.3 移除 broadcast_uevent 导致的 gpio-button-hotplug 编译报错
 [ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
+# 修复 Linux 7.3 移除 broadcast_uevent 与未导出 uevent_next_seqnum 导致的 gpio-button-hotplug 报错
+[ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
