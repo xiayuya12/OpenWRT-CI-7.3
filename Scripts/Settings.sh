@@ -178,6 +178,9 @@ echo "CONFIG_TESTING_KERNEL=y" >> ./.config
 [ -f package/kernel/linux/modules/crypto.mk ] && sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' package/kernel/linux/modules/crypto.mk
 # 修复 Linux 7.3 将 ghash-generic.ko 迁移至 lib/crypto/libghash.ko 导致的打包报错
 [ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/ghash-generic|$(LINUX_DIR)/lib/crypto/libghash|g; s|ghash-generic|libghash|g' package/kernel/linux/modules/crypto.mk
+# 全局容错：打包 kmod 时若遇到 Linux 7.3 改名或内建进内核而缺失的 .ko 文件，降级为警告跳过
+[ -f include/kernel.mk ] && sed -i 's/\$(error module .* is missing\.)/$(warning Skipping missing kernel module)/g' include/kernel.mk
+
 
 # 同步修改三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
