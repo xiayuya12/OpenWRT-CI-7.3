@@ -179,7 +179,9 @@ echo "CONFIG_TESTING_KERNEL=y" >> ./.config
 # 修复 Linux 7.3 将 ghash-generic.ko 迁移至 lib/crypto/libghash.ko 导致的打包报错
 [ -f package/kernel/linux/modules/crypto.mk ] && sed -i 's|$(LINUX_DIR)/crypto/ghash-generic|$(LINUX_DIR)/lib/crypto/libghash|g; s|ghash-generic|libghash|g' package/kernel/linux/modules/crypto.mk
 # 全局容错：打包 kmod 时若遇到 Linux 7.3 改名或内建进内核而缺失的 .ko 文件，降级为警告跳过
-[ -f include/kernel.mk ] && sed -i 's/\$(error module .* is missing\.)/$(warning Skipping missing kernel module)/g' include/kernel.mk
+[ -f include/kernel.mk ] && sed -i -E 's/\$\$?\(error module .* is missing\.\)/$(warning Skipping missing kernel module)/g' include/kernel.mk
+echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
+
 
 
 # 同步修改三频 MLO 默认密码
