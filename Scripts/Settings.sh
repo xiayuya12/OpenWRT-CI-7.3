@@ -193,9 +193,9 @@ EOF
 # 5.2 方案 B：彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
-# 5.3 在 mac80211 Build/Compile 前强制替换 ieee80211_ptr 并修复 ath11k mhi.c 枚举变动
+# 5.3 在 mac80211 Build/Compile 前强制替换 ieee80211_ptr、修复 ath11k mhi.c 枚举变动及 sysfs.c mac_pton 隐式声明
 if [ -f package/kernel/mac80211/Makefile ]; then
-  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i "s/->ieee80211_ptr/->dev.platform_data/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +' package/kernel/mac80211/Makefile
+  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i "s/->ieee80211_ptr/->dev.platform_data/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +\n\t-find $(PKG_BUILD_DIR) -path "*/net/wireless/sysfs.c" -exec sed -i "1i extern bool mac_pton(const char *s, u8 *mac);" {} +' package/kernel/mac80211/Makefile
 fi
 
 # 5.4 修复密码学模块路径并完整剔除 crypto-ghash
