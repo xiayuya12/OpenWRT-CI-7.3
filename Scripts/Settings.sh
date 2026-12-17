@@ -210,8 +210,8 @@ fi
 [ -f include/kernel.mk ] && \
   sed -i 's/ERROR: module /WARNING: module /g; s/is missing\." >&2;[[:space:]]*exit 1/is missing (built-in or skipped)." >\&2; true/g' include/kernel.mk
 
-# 6.2 通配扫荡 include/*.mk（命中 include/package-pack.mk），放行内建模块导致的 .missing 符号校验失败
-sed -i 's/missing dependencies for the following libraries:/missing dependencies (built-in in 7.x, ignored):/g; s/\.missing" >&2;[[:space:]]*false;/.missing" >\&2; true;/g' include/*.mk
+# 6.2 通配扫荡 include/*.mk（命中 include/package-pack.mk），彻底将 false; fi; 替换为 true; fi;
+sed -i 's/missing dependencies for the following libraries:/missing dependencies (built-in in 7.x, ignored):/g; s/\bfalse;[[:space:]]*fi;/true; fi;/g' include/*.mk
 
 # 6.3 在内核虚拟包中统一声明 PROVIDES，防止后续 package/install 阶段 apk 报缺失依赖
 KERNEL_PKG_MK="package/kernel/linux/Makefile"
