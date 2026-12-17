@@ -232,13 +232,13 @@ if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; th
 fi
 
 # ------------------------------------------------------------------------------
-# 7. 预防 target/install 阶段内核体积膨胀 + 移除 Linux 7.3 dtc 不再支持的 -Wno-graph_child_address 参数
+# 7. 预防 target/install 阶段内核体积膨胀 + 兼容 Linux 7.3 dtc（移除过时参数并加 -f 强制输出，绕过主线 pwm@1941010 重复节点）
 # ------------------------------------------------------------------------------
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
   sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 16384k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 16m/g' "$IMG_MK"
 fi
-find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g' {} +
+find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address/-f/g' {} +
 
 # ------------------------------------------------------------------------------
 # 8. 同步三频 MLO 默认密码
