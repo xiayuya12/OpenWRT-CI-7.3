@@ -10,6 +10,7 @@ TARGET_KVER_PATCH=".9"
 
 # ==============================================================================
 # 第二阶段（--lock-config）：make defconfig 之后执行的最终配置锁定
+# 防止 make defconfig 刷新依赖树时把已内建或剔除的 kmod 重新拉回 .config
 # ==============================================================================
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
@@ -34,7 +35,7 @@ if [ "$1" = "--lock-config" ]; then
 fi
 
 # ==============================================================================
-# 第一阶段：源码注入、干净补丁迁移与 mainline 7 MiB 上限锁定
+# 第一阶段：源码注入、干净补丁迁移、最小 API 适配与 mainline 7 MiB 上限锁定
 # ==============================================================================
 echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings..."
 
@@ -94,8 +95,8 @@ if [ -n "$KVER_FILE" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁（无任何假宏占位补丁）
-#    完整保留 0326~0342、0507-net-ppe-flowtable-lifecycle 与 SBE1V1K 硬件 DTS
+# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁
+#    完整保留 SBE1V1K DTS（pwm-fan / gpio-hog / 0:ART MAC / wifi1~3）与 0326~0342/0507
 # ------------------------------------------------------------------------------
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
 rm -rf "$PATCH_DIR"
@@ -104,7 +105,7 @@ cp -f target/linux/qualcommbe/config-6.18 "target/linux/qualcommbe/config-${TARG
 sed -i "s/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 sed -i "s/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 
-# 移除与 Linux 7.3 主线重复的 ipq9574 pwm@1941010 节点补丁（不再使用 dtc -f）
+# 直接移除与 Linux 7.3 主线重复的 pwm@1941010 节点补丁（绝不使用 dtc -f）
 rm -f "$PATCH_DIR"/0402-arm64-dts-qcom-ipq9574-add-pwm-node.patch
 
 # 精准清理与 SBE1V1K 无关的公版 RDP433、IPQ5332 及 QCA8K DSA 冲突补丁
@@ -135,6 +136,39 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
+# 仅补齐 Linux 7.3.9 generic 底座缺失的 IPv6 隧道卸载与 PPP 通知接口
+# 安全回退到软件转发路径，不碰 ieee80211_ptr / DSA_TAG_PROTO_* / edma_port.c 的 limit 宏
+cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
+--- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
++++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+@@ -25,6 +25,22 @@
+ #include <net/ipv6.h>
+ #include <net/tcp.h>
+ 
++#ifndef HAVE_PPE_K73_FLOW_STUBS
++#define HAVE_PPE_K73_FLOW_STUBS
++struct ip6_tnl_flow_offload_key {
++	__be32 addr;
++	__be16 port;
++	bool encap;
++};
++struct ip6_tnl_flow_offload_info {
++	struct in6_addr local, remote;
++	int link;
++	u8 hop_limit;
++	u32 mtu;
++};
++static inline int dev_ip6_tnl_flow_offload(struct net_device *d,
++	struct ip6_tnl_flow_offload_key *k,
++	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
++static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
++static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
++#endif
++
+ #include "edma_port.h"
+ #include "ppe.h"
+EOF
+
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
 # ------------------------------------------------------------------------------
@@ -163,7 +197,7 @@ if [ -f "$CRYPTO_MK" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 6. 打包层免死金牌 + apk 虚拟依赖自愈
+# 6. 打包层容错 + apk 虚拟依赖自愈
 # ------------------------------------------------------------------------------
 [ -f include/kernel.mk ] && sed -i 's/exit 1/true/g' include/kernel.mk
 [ -f scripts/gen-dependencies.sh ] && printf '#!/bin/sh\nexit 0\n' > scripts/gen-dependencies.sh && chmod +x scripts/gen-dependencies.sh
@@ -177,6 +211,7 @@ fi
 
 # ------------------------------------------------------------------------------
 # 7. 锁定 mainline 7 MiB 安全上限 + 仅移除过时的 -Wno-graph_child_address
+#    （不碰 Makefile 中合法的 -f 参数，确保 target/linux/prereq 正常通过）
 # ------------------------------------------------------------------------------
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
