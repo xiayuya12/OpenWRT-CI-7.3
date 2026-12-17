@@ -211,7 +211,7 @@ rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 # 直接替换已有 edma_port.c 及 qualcommbe/Makefile 编译目标中的 replace_params.limit
 find build_dir -path "*/linux-7.3.9/drivers/net/ethernet/qualcomm/ppe/edma_port.c" -exec sed -i 's/qopt->replace_params\.limit/0/g' {} + 2>/dev/null || true
 if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "replace_params\.limit" target/linux/qualcommbe/Makefile; then
-  sed -i '/\$(LINUX_DIR)\/\.modules:/a\	$(SED) "s/qopt->replace_params\.limit/0/g" $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c' target/linux/qualcommbe/Makefile
+  sed -i '/KERNELRELEASE=/i\	$(SED) "s/qopt->replace_params\.limit/0/g" $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c 2>/dev/null || true' target/linux/qualcommbe/Makefile
 fi
 
 # ------------------------------------------------------------------------------
