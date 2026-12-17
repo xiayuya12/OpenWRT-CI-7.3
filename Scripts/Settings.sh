@@ -136,54 +136,76 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 针对 ppe_flowtable.c 补齐 Linux 7.3.9 缺失接口定义（hunk 为 @@ -25,6 +25,33 @@）
-awk 'BEGIN {
-  print "--- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
-  print "+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
-  print "@@ -25,6 +25,33 @@"
-  print " #include <net/ipv6.h>"
-  print " #include <net/tcp.h>"
-  print " "
-  print "+#ifndef HAVE_PPE_K73_FLOW_STUBS"
-  print "+#define HAVE_PPE_K73_FLOW_STUBS"
-  print "+#define PPP_CHANNEL_CONNECT 0"
-  print "+#define PPP_CHANNEL_DISCONNECT 1"
-  print "+#define tunnel_type id"
-  print "+#define ieee80211_ptr dev.platform_data"
-  print "+struct ip6_tnl_flow_offload_key {"
-  print "+\t__be32 addr;"
-  print "+\t__be16 port;"
-  print "+\tbool encap;"
-  print "+};"
-  print "+struct ip6_tnl_flow_offload_info {"
-  print "+\tstruct in6_addr local, remote;"
-  print "+\tint link;"
-  print "+\tu8 hop_limit;"
-  print "+\tu32 mtu;"
-  print "+};"
-  print "+static inline int dev_ip6_tnl_flow_offload(struct net_device *d,"
-  print "+\tstruct ip6_tnl_flow_offload_key *k,"
-  print "+\tstruct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }"
-  print "+static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }"
-  print "+static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }"
-  print "+#endif"
-  print " "
-  print " #include \"edma_port.h\""
-  print " #include \"ppe.h\""
-}' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
+# 使用 diff -u 自动生成标准 unified diff，避免手算 hunk 行数导致的 unexpected end of file
+TMP_ORIG="/tmp/ppe_flowtable_orig.c"
+TMP_NEW="/tmp/ppe_flowtable_new.c"
+cat << 'EOF' > "$TMP_ORIG"
+#include <net/ipv6.h>
+#include <net/tcp.h>
 
-# 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
-awk 'BEGIN {
-  print "--- a/drivers/net/ethernet/qualcomm/ppe/Makefile"
-  print "+++ b/drivers/net/ethernet/qualcomm/ppe/Makefile"
-  print "@@ -1,5 +1,7 @@"
-  print " # SPDX-License-Identifier: GPL-2.0-only"
-  print " "
-  print "+ccflags-y += -DDSA_TAG_PROTO_QCA_4B=-102 -DDSA_TAG_PROTO_RTL837X_8021AD=-101 -DDSA_TAG_PROTO_QCA_8021Q=-103"
-  print " "
-  print " obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o"
-  print " qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o"
-}' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
+#include "edma_port.h"
+#include "ppe.h"
+EOF
+
+cat << 'EOF' > "$TMP_NEW"
+#include <net/ipv6.h>
+#include <net/tcp.h>
+
+#ifndef HAVE_PPE_K73_FLOW_STUBS
+#define HAVE_PPE_K73_FLOW_STUBS
+#define PPP_CHANNEL_CONNECT 0
+#define PPP_CHANNEL_DISCONNECT 1
+#define tunnel_type id
+#define ieee80211_ptr dev.platform_data
+struct ip6_tnl_flow_offload_key {
+	__be32 addr;
+	__be16 port;
+	bool encap;
+};
+struct ip6_tnl_flow_offload_info {
+	struct in6_addr local, remote;
+	int link;
+	u8 hop_limit;
+	u32 mtu;
+};
+static inline int dev_ip6_tnl_flow_offload(struct net_device *d,
+	struct ip6_tnl_flow_offload_key *k,
+	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
+static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
+static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
+#endif
+
+#include "edma_port.h"
+#include "ppe.h"
+EOF
+
+diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c" \
+        --label="b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c" \
+        "$TMP_ORIG" "$TMP_NEW" > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch" || true
+rm -f "$TMP_ORIG" "$TMP_NEW"
+
+TMP_MK_ORIG="/tmp/ppe_mk_orig"
+TMP_MK_NEW="/tmp/ppe_mk_new"
+cat << 'EOF' > "$TMP_MK_ORIG"
+# SPDX-License-Identifier: GPL-2.0-only
+
+obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o
+qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o
+EOF
+
+cat << 'EOF' > "$TMP_MK_NEW"
+# SPDX-License-Identifier: GPL-2.0-only
+
+ccflags-y += -DDSA_TAG_PROTO_QCA_4B=-102 -DDSA_TAG_PROTO_RTL837X_8021AD=-101 -DDSA_TAG_PROTO_QCA_8021Q=-103
+
+obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o
+qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o
+EOF
+
+diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/Makefile" \
+        --label="b/drivers/net/ethernet/qualcomm/ppe/Makefile" \
+        "$TMP_MK_ORIG" "$TMP_MK_NEW" > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch" || true
+rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
