@@ -171,6 +171,7 @@ cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
  #include "edma_port.h"
  #include "ppe.h"
 EOF
+sed -i '/^$/s/^/ /' "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 
 # 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
 cat << 'EOF' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
@@ -184,6 +185,7 @@ cat << 'EOF' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
  obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o
  qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o
 EOF
+sed -i '/^$/s/^/ /' "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
 
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
