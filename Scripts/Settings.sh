@@ -136,11 +136,11 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 用 awk 生成带准确行号与单空格空行的补丁，补齐 ppe_flowtable.c 缺失接口定义
+# 针对 ppe_flowtable.c 补齐 Linux 7.3.9 缺失接口定义（hunk 为 @@ -25,6 +25,33 @@）
 awk 'BEGIN {
   print "--- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
   print "+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
-  print "@@ -25,5 +25,32 @@"
+  print "@@ -25,6 +25,33 @@"
   print " #include <net/ipv6.h>"
   print " #include <net/tcp.h>"
   print " "
