@@ -208,21 +208,10 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/Makefile" \
         "$TMP_MK_ORIG" "$TMP_MK_NEW" > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch" || true
 rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 
-# 针对 edma_port.c 中 tc_tbf_qopt_offload_replace_params 移除 limit 字段的报错，局部替换为 0
-TMP_EDMA_ORIG="/tmp/edma_port_orig.c"
-TMP_EDMA_NEW="/tmp/edma_port_new.c"
-cat << 'EOF' > "$TMP_EDMA_ORIG"
-                                       qopt->replace_params.limit, netdev->mtu);
-EOF
-
-cat << 'EOF' > "$TMP_EDMA_NEW"
-                                       0, netdev->mtu);
-EOF
-
-diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/edma_port.c" \
-        --label="b/drivers/net/ethernet/qualcomm/ppe/edma_port.c" \
-        "$TMP_EDMA_ORIG" "$TMP_EDMA_NEW" > "$PATCH_DIR/9999-ppe-edma-port-k73-tbf.patch" || true
-rm -f "$TMP_EDMA_ORIG" "$TMP_EDMA_NEW"
+# 在 qualcommbe/Makefile 的 Build/Prepare 中直接替换 edma_port.c 中已移除的 replace_params.limit 字段
+if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "replace_params\.limit" target/linux/qualcommbe/Makefile; then
+  sed -i '/define Build\/Prepare/a\	$(SED) "s/qopt->replace_params\.limit/0/g" $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c 2>/dev/null || true' target/linux/qualcommbe/Makefile
+fi
 
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
