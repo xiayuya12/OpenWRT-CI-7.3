@@ -10,7 +10,7 @@ TARGET_KVER_PATCH=".9"
 
 # ==============================================================================
 # 第二阶段（--lock-config）：make defconfig 之后执行的最终配置锁定
-# 彻底防止 make defconfig 刷新依赖树时把内核内建模块重新拉回 .config
+# 彻底防止 make defconfig 刷新依赖树时把内建或已剔除模块重新拉回 .config
 # ==============================================================================
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
@@ -19,15 +19,16 @@ if [ "$1" = "--lock-config" ]; then
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
   echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
 
-  # 2. 彻底移除已内建进 Linux 7.x 内核的独立 kmod 选中项（防 defconfig 复活）
-  BUILTIN_KMODS=(
+  # 2. 彻底移除已内建进 Linux 7.x 内核或无需编译的 kmod 选中项（防 defconfig 复活）
+  EXCLUDED_KMODS=(
     "kmod-crypto-ghash"
     "kmod-lib-raid6"
     "kmod-lib-xor"
     "kmod-crypto-sha3"
     "kmod-crypto-blake2b"
+    "kmod-ovpn-dco"
   )
-  for mod in "${BUILTIN_KMODS[@]}"; do
+  for mod in "${EXCLUDED_KMODS[@]}"; do
     sed -i "/CONFIG_PACKAGE_${mod}/d" ./.config
   done
 
@@ -182,12 +183,17 @@ cat << 'EOF' > "$PATCH_DIR/9999-fix-ppe-flowtable-compat.patch"
 EOF
 
 # ------------------------------------------------------------------------------
-# 5. 修复内核树外驱动与密码学模块路径重排
+# 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
 # ------------------------------------------------------------------------------
+# 5.1 修复 gpio-button-hotplug 在 Linux 7.x 下的符号移除问题
 [ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && \
   sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
   package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
+# 5.2 方案 B：彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
+rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
+
+# 5.3 修复密码学模块路径并完整剔除 crypto-ghash
 CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
 if [ -f "$CRYPTO_MK" ]; then
   sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
