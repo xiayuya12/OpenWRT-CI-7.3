@@ -137,11 +137,11 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
 fi
 
 # 仅补齐 Linux 7.3.9 generic 底座缺失的 IPv6 隧道卸载与 PPP 通知接口
-# 安全回退到软件转发路径，不碰 ieee80211_ptr / DSA_TAG_PROTO_* / edma_port.c 的 limit 宏
+# 注意 hunk 头已修正为 @@ -25,6 +25,26 @@（6 行上下文 + 20 行新增 = 26 行）
 cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -25,6 +25,22 @@
+@@ -25,6 +25,26 @@
  #include <net/ipv6.h>
  #include <net/tcp.h>
  
