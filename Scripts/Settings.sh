@@ -136,7 +136,7 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 使用 diff -u 自动生成标准 unified diff，避免手算 hunk 行数导致的 unexpected end of file
+# 使用 diff -u 生成 ppe_flowtable.c 缺失接口补丁
 TMP_ORIG="/tmp/ppe_flowtable_orig.c"
 TMP_NEW="/tmp/ppe_flowtable_new.c"
 cat << 'EOF' > "$TMP_ORIG"
@@ -184,6 +184,7 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c" \
         "$TMP_ORIG" "$TMP_NEW" > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch" || true
 rm -f "$TMP_ORIG" "$TMP_NEW"
 
+# 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
 TMP_MK_ORIG="/tmp/ppe_mk_orig"
 TMP_MK_NEW="/tmp/ppe_mk_new"
 cat << 'EOF' > "$TMP_MK_ORIG"
@@ -206,6 +207,22 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/Makefile" \
         --label="b/drivers/net/ethernet/qualcomm/ppe/Makefile" \
         "$TMP_MK_ORIG" "$TMP_MK_NEW" > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch" || true
 rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
+
+# 针对 edma_port.c 中 tc_tbf_qopt_offload_replace_params 移除 limit 字段的报错，局部替换为 0
+TMP_EDMA_ORIG="/tmp/edma_port_orig.c"
+TMP_EDMA_NEW="/tmp/edma_port_new.c"
+cat << 'EOF' > "$TMP_EDMA_ORIG"
+                                       qopt->replace_params.limit, netdev->mtu);
+EOF
+
+cat << 'EOF' > "$TMP_EDMA_NEW"
+                                       0, netdev->mtu);
+EOF
+
+diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/edma_port.c" \
+        --label="b/drivers/net/ethernet/qualcomm/ppe/edma_port.c" \
+        "$TMP_EDMA_ORIG" "$TMP_EDMA_NEW" > "$PATCH_DIR/9999-ppe-edma-port-k73-tbf.patch" || true
+rm -f "$TMP_EDMA_ORIG" "$TMP_EDMA_NEW"
 
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
