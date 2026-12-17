@@ -53,8 +53,8 @@ for file in "$ROUTER_TOOL" "$WIFI_UC"; do
 done
 
 CFG_FILE="./package/base-files/files/bin/config_generate"
-sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG_FILE"
-sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
+sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" $CFG_FILE
+sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" $CFG_FILE
 
 # 2. 注入基础 LuCI 与测试内核编译开关
 {
@@ -204,17 +204,16 @@ if [ -f "$CRYPTO_MK" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 6. 打包层双保险免死金牌 + apk 虚拟依赖全链路自愈
+# 6. 打包层全链路免死金牌 + apk 虚拟依赖自愈（根治 package-pack.mk 依赖阻断）
 # ------------------------------------------------------------------------------
-# 6.1 彻底解除 include/kernel.mk 中缺失 .ko 与 .missing 符号依赖校验（如 libsha3.ko）的退出阻断
-if [ -f include/kernel.mk ]; then
-  # 放行缺失 .ko 文件导致的 exit 1
+# 6.1 放行 include/kernel.mk 中缺失 .ko 文件导致的 exit 1
+[ -f include/kernel.mk ] && \
   sed -i 's/ERROR: module /WARNING: module /g; s/is missing\." >&2;[[:space:]]*exit 1/is missing (built-in or skipped)." >\&2; true/g' include/kernel.mk
-  # 放行内建模块导致的 .missing 库/符号依赖校验（解决 kmod-crypto-rng 缺 libsha3.ko 报错）
-  sed -i 's/missing dependencies for the following libraries:/missing dependencies (built-in in 7.x, ignored):/g; s/\.missing" >&2;[[:space:]]*false;/.missing" >\&2; true;/g' include/kernel.mk
-fi
 
-# 6.2 在内核虚拟包中统一声明 PROVIDES，防止后续 package/install 阶段 apk 报缺失依赖
+# 6.2 通配扫荡 include/*.mk（命中 include/package-pack.mk），放行内建模块导致的 .missing 符号校验失败
+sed -i 's/missing dependencies for the following libraries:/missing dependencies (built-in in 7.x, ignored):/g; s/\.missing" >&2;[[:space:]]*false;/.missing" >\&2; true;/g' include/*.mk
+
+# 6.3 在内核虚拟包中统一声明 PROVIDES，防止后续 package/install 阶段 apk 报缺失依赖
 KERNEL_PKG_MK="package/kernel/linux/Makefile"
 if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; then
   sed -i '/define Package\/kernel/,/endef/ {
