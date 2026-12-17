@@ -193,7 +193,11 @@ EOF
 # 5.2 方案 B：彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
-# 5.3 修复密码学模块路径并完整剔除 crypto-ghash
+# 5.3 修复 mac80211 (backports-7.2) 在 Linux 7.3 下缺失 net_device->ieee80211_ptr 的报错
+[ -f package/kernel/mac80211/Makefile ] && \
+  sed -i 's|EXTRA_CFLAGS="|EXTRA_CFLAGS="-Dieee80211_ptr=dev.platform_data |g' package/kernel/mac80211/Makefile
+
+# 5.4 修复密码学模块路径并完整剔除 crypto-ghash
 CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
 if [ -f "$CRYPTO_MK" ]; then
   sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
