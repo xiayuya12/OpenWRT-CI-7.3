@@ -136,56 +136,54 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 针对 ppe_flowtable.c 补齐 Linux 7.3.9 缺失的 IPv6 隧道卸载、PPP 通知与无线/隧道字段定义
-cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -25,5 +25,32 @@
- #include <net/ipv6.h>
- #include <net/tcp.h>
- 
-+#ifndef HAVE_PPE_K73_FLOW_STUBS
-+#define HAVE_PPE_K73_FLOW_STUBS
-+#define PPP_CHANNEL_CONNECT 0
-+#define PPP_CHANNEL_DISCONNECT 1
-+#define tunnel_type id
-+#define ieee80211_ptr dev.platform_data
-+struct ip6_tnl_flow_offload_key {
-+	__be32 addr;
-+	__be16 port;
-+	bool encap;
-+};
-+struct ip6_tnl_flow_offload_info {
-+	struct in6_addr local, remote;
-+	int link;
-+	u8 hop_limit;
-+	u32 mtu;
-+};
-+static inline int dev_ip6_tnl_flow_offload(struct net_device *d,
-+	struct ip6_tnl_flow_offload_key *k,
-+	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
-+static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
-+static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
-+#endif
-+
- #include "edma_port.h"
- #include "ppe.h"
-EOF
-sed -i '/^$/s/^/ /' "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
+# 用 awk 生成带准确行号与单空格空行的补丁，补齐 ppe_flowtable.c 缺失接口定义
+awk 'BEGIN {
+  print "--- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
+  print "+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c"
+  print "@@ -25,5 +25,32 @@"
+  print " #include <net/ipv6.h>"
+  print " #include <net/tcp.h>"
+  print " "
+  print "+#ifndef HAVE_PPE_K73_FLOW_STUBS"
+  print "+#define HAVE_PPE_K73_FLOW_STUBS"
+  print "+#define PPP_CHANNEL_CONNECT 0"
+  print "+#define PPP_CHANNEL_DISCONNECT 1"
+  print "+#define tunnel_type id"
+  print "+#define ieee80211_ptr dev.platform_data"
+  print "+struct ip6_tnl_flow_offload_key {"
+  print "+\t__be32 addr;"
+  print "+\t__be16 port;"
+  print "+\tbool encap;"
+  print "+};"
+  print "+struct ip6_tnl_flow_offload_info {"
+  print "+\tstruct in6_addr local, remote;"
+  print "+\tint link;"
+  print "+\tu8 hop_limit;"
+  print "+\tu32 mtu;"
+  print "+};"
+  print "+static inline int dev_ip6_tnl_flow_offload(struct net_device *d,"
+  print "+\tstruct ip6_tnl_flow_offload_key *k,"
+  print "+\tstruct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }"
+  print "+static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }"
+  print "+static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }"
+  print "+#endif"
+  print " "
+  print " #include \"edma_port.h\""
+  print " #include \"ppe.h\""
+}' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 
 # 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
-cat << 'EOF' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
---- a/drivers/net/ethernet/qualcomm/ppe/Makefile
-+++ b/drivers/net/ethernet/qualcomm/ppe/Makefile
-@@ -1,5 +1,7 @@
- # SPDX-License-Identifier: GPL-2.0-only
- 
-+ccflags-y += -DDSA_TAG_PROTO_QCA_4B=-102 -DDSA_TAG_PROTO_RTL837X_8021AD=-101 -DDSA_TAG_PROTO_QCA_8021Q=-103
-+
- obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o
- qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o
-EOF
-sed -i '/^$/s/^/ /' "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
+awk 'BEGIN {
+  print "--- a/drivers/net/ethernet/qualcomm/ppe/Makefile"
+  print "+++ b/drivers/net/ethernet/qualcomm/ppe/Makefile"
+  print "@@ -1,5 +1,7 @@"
+  print " # SPDX-License-Identifier: GPL-2.0-only"
+  print " "
+  print "+ccflags-y += -DDSA_TAG_PROTO_QCA_4B=-102 -DDSA_TAG_PROTO_RTL837X_8021AD=-101 -DDSA_TAG_PROTO_QCA_8021Q=-103"
+  print " "
+  print " obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o"
+  print " qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o"
+}' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
 
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
