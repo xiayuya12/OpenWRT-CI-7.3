@@ -41,7 +41,7 @@ fi
 # ==============================================================================
 echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings..."
 
-# 1. 定制默认主题、管理后台 IP、主机名与 Wi-Fi 默认参数
+# 1. 定制默认主题、管理后台 IP、主机名与 Wi-Fi 默认参数（对齐 VIKINGYFY 框架）
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
 find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
@@ -54,8 +54,8 @@ for file in "$ROUTER_TOOL" "$WIFI_UC"; do
 done
 
 CFG_FILE="./package/base-files/files/bin/config_generate"
-sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" $CFG_FILE
-sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" $CFG_FILE
+sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG_FILE"
+sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
 
 # 2. 注入基础 LuCI 与测试内核编译开关
 {
@@ -97,7 +97,8 @@ if [ -n "$KVER_FILE" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁并剥离冗余硬件冲突
+# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁并剥离与主线冲突项
+#    保留 VIKINGYFY 6.18 中 SBE1V1K 独有的设备树硬件定义（风扇/LED/网口/无线）
 # ------------------------------------------------------------------------------
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
 rm -rf "$PATCH_DIR"
@@ -105,6 +106,9 @@ cp -rf target/linux/qualcommbe/patches-6.18 "$PATCH_DIR"
 cp -f target/linux/qualcommbe/config-6.18 "target/linux/qualcommbe/config-${TARGET_KVER_MAJOR}"
 sed -i "s/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 sed -i "s/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
+
+# 移除与 Linux 7.3 主线重复的 ipq9574 pwm@1941010 节点补丁（不再使用 dtc -f）
+rm -f "$PATCH_DIR"/0402-arm64-dts-qcom-ipq9574-add-pwm-node.patch
 
 # 精准清理与 SBE1V1K 无关的公版 RDP433、IPQ5332 及 QCA8K DSA 冲突补丁
 rm -f "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch
@@ -190,7 +194,7 @@ EOF
   sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
   package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
-# 5.2 方案 B：彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
+# 5.2 彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
 # 5.3 在 mac80211 Build/Compile 前强转 wireless_dev*（兼容双层指针与宏参数）、修复 mhi.c 枚举及 sysfs.c mac_pton
@@ -215,15 +219,11 @@ if [ -f "$CRYPTO_MK" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 6. 打包层终极免死金牌 + apk 虚拟依赖自愈（不再猜正则）
+# 6. 打包层免死金牌 + apk 虚拟依赖自愈
 # ------------------------------------------------------------------------------
-# 6.1 彻底去除 include/kernel.mk 中缺失 .ko 时的 exit 1
 [ -f include/kernel.mk ] && sed -i 's/exit 1/true/g' include/kernel.mk
-
-# 6.2 直接置空 scripts/gen-dependencies.sh，彻底消灭所有 .missing 依赖阻断（如 libsha3.ko）
 [ -f scripts/gen-dependencies.sh ] && printf '#!/bin/sh\nexit 0\n' > scripts/gen-dependencies.sh && chmod +x scripts/gen-dependencies.sh
 
-# 6.3 在内核虚拟包中统一声明 PROVIDES，防止后续 package/install 阶段 apk 报缺失依赖
 KERNEL_PKG_MK="package/kernel/linux/Makefile"
 if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; then
   sed -i '/define Package\/kernel/,/endef/ {
@@ -232,40 +232,15 @@ if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; th
 fi
 
 # ------------------------------------------------------------------------------
-# 7. 预防 target/install 阶段内核体积膨胀 + 干净修复 Linux 7.3 dtc（移除 -Wno-graph_child_address 与 -f，剔除补丁中重复的 pwm@1941010）
+# 7. 锁定 mainline 7 MiB 安全上限 + 仅移除过时的 -Wno-graph_child_address
+#    （不再误删 Makefile 中合法的 -f 参数）
 # ------------------------------------------------------------------------------
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
-  sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 16384k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 16m/g' "$IMG_MK"
+  sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 7168k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 7m/g' "$IMG_MK"
 fi
 
-# 彻底移除过时的 -Wno-graph_child_address，并清除可能残留的 -f 强制输出参数
-find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g; s/ -f / /g' {} +
-
-# 自动从 qualcommbe/patches-7.3 中剔除任何向 ipq9574.dtsi 重复添加 pwm@1941010 节点的补丁块
-if [ -d "$PATCH_DIR" ]; then
-  grep -rl "pwm@1941010" "$PATCH_DIR" | while read -r pfile; do
-    if grep -q "ipq9574\.dtsi" "$pfile"; then
-      echo ">>> [DTS Fix] Stripping duplicate pwm@1941010 hunk from $pfile"
-      awk '
-        /^@@ / {
-          if (buf != "" && buf !~ /\+[[:space:]]*pwm@1941010/) printf "%s", buf
-          buf = $0 "\n"
-          in_hunk = 1
-          next
-        }
-        in_hunk {
-          buf = buf $0 "\n"
-          next
-        }
-        { print }
-        END {
-          if (buf != "" && buf !~ /\+[[:space:]]*pwm@1941010/) printf "%s", buf
-        }
-      ' "$pfile" > /tmp/dts_fix.patch && mv /tmp/dts_fix.patch "$pfile"
-    fi
-  done
-fi
+find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g' {} +
 
 # ------------------------------------------------------------------------------
 # 8. 同步三频 MLO 默认密码
