@@ -136,8 +136,7 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 仅针对 ppe_flowtable.c 补齐 Linux 7.3.9 编译报错中明确缺失的接口定义
-# hunk 头为 @@ -25,5 +25,32 @@（5 行上下文 + 27 行新增 = 32 行），不碰 edma_port.c 或其他文件
+# 针对 ppe_flowtable.c 补齐 Linux 7.3.9 缺失的 IPv6 隧道卸载、PPP 通知与无线/隧道字段定义
 cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
@@ -149,9 +148,6 @@ cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 +#define HAVE_PPE_K73_FLOW_STUBS
 +#define PPP_CHANNEL_CONNECT 0
 +#define PPP_CHANNEL_DISCONNECT 1
-+#define DSA_TAG_PROTO_RTL837X_8021AD (-101)
-+#define DSA_TAG_PROTO_QCA_4B (-102)
-+#define DSA_TAG_PROTO_QCA_8021Q (-103)
 +#define tunnel_type id
 +#define ieee80211_ptr dev.platform_data
 +struct ip6_tnl_flow_offload_key {
@@ -174,6 +170,19 @@ cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 +
  #include "edma_port.h"
  #include "ppe.h"
+EOF
+
+# 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
+cat << 'EOF' > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch"
+--- a/drivers/net/ethernet/qualcomm/ppe/Makefile
++++ b/drivers/net/ethernet/qualcomm/ppe/Makefile
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ 
++ccflags-y += -DDSA_TAG_PROTO_QCA_4B=-102 -DDSA_TAG_PROTO_RTL837X_8021AD=-101 -DDSA_TAG_PROTO_QCA_8021Q=-103
++
+ obj-$(CONFIG_QCOM_PPE) += qcom-ppe.o
+ qcom-ppe-objs := ppe.o ppe_config.o ppe_debugfs.o ppe_port.o ppe_api.o ppe_bridge.o ppe_flow.o ppe_flowtable.o
 EOF
 
 # ------------------------------------------------------------------------------
