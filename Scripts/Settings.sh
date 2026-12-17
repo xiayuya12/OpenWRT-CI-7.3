@@ -193,9 +193,9 @@ EOF
 # 5.2 方案 B：彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
-# 5.3 在 mac80211 Build/Compile 前强转 wireless_dev*（含宏参数 for_each_valid_link）、修复 mhi.c 枚举及 sysfs.c mac_pton
+# 5.3 在 mac80211 Build/Compile 前强转 wireless_dev*（兼容双层指针与宏参数）、修复 mhi.c 枚举及 sysfs.c mac_pton
 if [ -f package/kernel/mac80211/Makefile ]; then
-  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i -E "s/([a-zA-Z0-9_]+)->ieee80211_ptr/\\1->dev.platform_data/g; s/([a-zA-Z0-9_]+)->dev\\.platform_data->/((struct wireless_dev *)(\\1->dev.platform_data))->/g; s/for_each_valid_link\\(([a-zA-Z0-9_]+)->dev\\.platform_data,/for_each_valid_link(((struct wireless_dev *)(\\1->dev.platform_data)),/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +\n\t-find $(PKG_BUILD_DIR) -path "*/net/wireless/sysfs.c" -exec sed -i "/extern .*mac_pton/d; /static ssize_t macaddress_store/i extern int mac_pton(const char *s, u8 *mac);" {} +' package/kernel/mac80211/Makefile
+  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i -E "s/([a-zA-Z0-9_]+)->ieee80211_ptr/\\1->dev.platform_data/g; s/([a-zA-Z0-9_]+)->dev\\.platform_data->/((struct wireless_dev *)(\\1->dev.platform_data))->/g; s/([a-zA-Z0-9_]+)->\\(\\(struct wireless_dev \\*\\)\\(([a-zA-Z0-9_]+)->dev\\.platform_data\\)\\)->/((struct wireless_dev *)(\\1->\\2->dev.platform_data))->/g; s/for_each_valid_link\\(([a-zA-Z0-9_]+)->dev\\.platform_data,/for_each_valid_link(((struct wireless_dev *)(\\1->dev.platform_data)),/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +\n\t-find $(PKG_BUILD_DIR) -path "*/net/wireless/sysfs.c" -exec sed -i "/extern .*mac_pton/d; /static ssize_t macaddress_store/i extern int mac_pton(const char *s, u8 *mac);" {} +' package/kernel/mac80211/Makefile
 fi
 
 # 5.4 修复密码学模块路径并完整剔除 crypto-ghash
