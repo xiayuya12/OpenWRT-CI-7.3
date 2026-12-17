@@ -137,11 +137,11 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
 fi
 
 # 仅针对 ppe_flowtable.c 补齐 Linux 7.3.9 编译报错中明确缺失的接口定义
-# hunk 头为 @@ -25,6 +25,35 @@（6 行上下文 + 29 行新增 = 35 行），不碰 edma_port.c 或其他文件
+# hunk 头为 @@ -25,5 +25,32 @@（5 行上下文 + 27 行新增 = 32 行），不碰 edma_port.c 或其他文件
 cat << 'EOF' > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch"
 --- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
 +++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -25,6 +25,35 @@
+@@ -25,5 +25,32 @@
  #include <net/ipv6.h>
  #include <net/tcp.h>
  
