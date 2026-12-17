@@ -10,16 +10,13 @@ TARGET_KVER_PATCH=".9"
 
 # ==============================================================================
 # 第二阶段（--lock-config）：make defconfig 之后执行的最终配置锁定
-# 彻底防止 make defconfig 刷新依赖树时把内建或已剔除模块重新拉回 .config
 # ==============================================================================
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
 
-  # 1. 强制保留全局容错开关
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
   echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
 
-  # 2. 彻底移除已内建进 Linux 7.x 内核或无需编译的 kmod 选中项（防 defconfig 复活）
   EXCLUDED_KMODS=(
     "kmod-crypto-ghash"
     "kmod-lib-raid6"
@@ -37,7 +34,7 @@ if [ "$1" = "--lock-config" ]; then
 fi
 
 # ==============================================================================
-# 第一阶段：源码注入、补丁移植、打包免疫与 apk 依赖全链路自愈
+# 第一阶段：源码注入、干净补丁迁移与 mainline 7 MiB 上限锁定
 # ==============================================================================
 echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings..."
 
@@ -97,8 +94,8 @@ if [ -n "$KVER_FILE" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁并剥离与主线冲突项
-#    保留 VIKINGYFY 6.18 中 SBE1V1K 独有的设备树硬件定义（风扇/LED/网口/无线）
+# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁（无任何假宏占位补丁）
+#    完整保留 0326~0342、0507-net-ppe-flowtable-lifecycle 与 SBE1V1K 硬件 DTS
 # ------------------------------------------------------------------------------
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
 rm -rf "$PATCH_DIR"
@@ -138,78 +135,25 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 注入高通 PPE 硬件卸载在 Linux 7.x 下的兼容接口与字段映射
-cat << 'EOF' > "$PATCH_DIR/9999-fix-ppe-flowtable-compat.patch"
---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
-@@ -15,2 +15,21 @@
- #include <linux/platform_device.h>
- #include <linux/ppp_channel.h>
-+#include <linux/notifier.h>
-+#include <linux/ipv6.h>
-+#define PPP_CHANNEL_CONNECT 0
-+#define PPP_CHANNEL_DISCONNECT 1
-+#define DSA_TAG_PROTO_RTL837X_8021AD 9991
-+#define DSA_TAG_PROTO_QCA_4B 9992
-+#define DSA_TAG_PROTO_QCA_8021Q 9993
-+#define tunnel_type id
-+#define ieee80211_ptr dev.platform_data
-+struct ip6_tnl_flow_offload_key { __be32 addr; __be16 port; bool encap; };
-+struct ip6_tnl_flow_offload_info {
-+	struct in6_addr local, remote;
-+	int link; u8 hop_limit; u32 mtu;
-+};
-+static inline int dev_ip6_tnl_flow_offload(struct net_device *d,
-+	struct ip6_tnl_flow_offload_key *k,
-+	struct ip6_tnl_flow_offload_info *i) { return -EOPNOTSUPP; }
-+static inline int ppp_register_channel_notifier(struct notifier_block *n) { return 0; }
-+static inline int ppp_unregister_channel_notifier(struct notifier_block *n) { return 0; }
---- a/include/net/dsa.h
-+++ b/include/net/dsa.h
-@@ -30,2 +30,5 @@
- #include <net/devlink.h>
- #include <net/switchdev.h>
-+#define DSA_TAG_PROTO_RTL837X_8021AD 9991
-+#define DSA_TAG_PROTO_QCA_4B 9992
-+#define DSA_TAG_PROTO_QCA_8021Q 9993
---- a/drivers/net/ethernet/qualcomm/ppe/edma_port.c
-+++ b/drivers/net/ethernet/qualcomm/ppe/edma_port.c
-@@ -10,2 +10,3 @@
- #include <linux/kernel.h>
- #include <linux/module.h>
-+#define limit max_size
---- a/include/linux/soc/qcom/mdt_loader.h
-+++ b/include/linux/soc/qcom/mdt_loader.h
-@@ -10,2 +10,3 @@
- #include <linux/firmware.h>
- #include <linux/types.h>
-+ssize_t qcom_mdt_get_file_size(const struct firmware *fw);
-EOF
-
 # ------------------------------------------------------------------------------
 # 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
 # ------------------------------------------------------------------------------
-# 5.1 修复 gpio-button-hotplug 在 Linux 7.x 下的符号移除问题
 [ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && \
   sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
   package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
-# 5.2 彻底剔除缺少 OVPN_MODULE_VERSION 宏且无需使用的 ovpn-dco 包
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
-# 5.3 在 mac80211 Build/Compile 前强转 wireless_dev*（兼容双层指针与宏参数）、修复 mhi.c 枚举及 sysfs.c mac_pton
 if [ -f package/kernel/mac80211/Makefile ]; then
   sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i -E "s/([a-zA-Z0-9_]+)->ieee80211_ptr/\\1->dev.platform_data/g; s/([a-zA-Z0-9_]+)->dev\\.platform_data->/((struct wireless_dev *)(\\1->dev.platform_data))->/g; s/([a-zA-Z0-9_]+)->\\(\\(struct wireless_dev \\*\\)\\(([a-zA-Z0-9_]+)->dev\\.platform_data\\)\\)->/((struct wireless_dev *)(\\1->\\2->dev.platform_data))->/g; s/for_each_valid_link\\(([a-zA-Z0-9_]+)->dev\\.platform_data,/for_each_valid_link(((struct wireless_dev *)(\\1->dev.platform_data)),/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +\n\t-find $(PKG_BUILD_DIR) -path "*/net/wireless/sysfs.c" -exec sed -i "/extern .*mac_pton/d; /static ssize_t macaddress_store/i extern int mac_pton(const char *s, u8 *mac);" {} +' package/kernel/mac80211/Makefile
 fi
 
-# 5.4 修复密码学模块路径并完整剔除 crypto-ghash
 CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
 if [ -f "$CRYPTO_MK" ]; then
   sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
   sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' "$CRYPTO_MK"
   sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' "$CRYPTO_MK"
 
-  # 完整剔除已内建进 Linux 7.x 的 crypto-ghash（同时删定义块与尾部 $(eval ...) 调用）
   awk '
     /^define KernelPackage\/crypto-ghash$/ { skip=1; next }
     skip && /^endef$/ { skip=0; next }
@@ -233,7 +177,6 @@ fi
 
 # ------------------------------------------------------------------------------
 # 7. 锁定 mainline 7 MiB 安全上限 + 仅移除过时的 -Wno-graph_child_address
-#    （不再误删 Makefile 中合法的 -f 参数）
 # ------------------------------------------------------------------------------
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
