@@ -232,13 +232,40 @@ if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; th
 fi
 
 # ------------------------------------------------------------------------------
-# 7. 预防 target/install 阶段内核体积膨胀 + 兼容 Linux 7.3 dtc（移除过时参数并加 -f 强制输出，绕过主线 pwm@1941010 重复节点）
+# 7. 预防 target/install 阶段内核体积膨胀 + 干净修复 Linux 7.3 dtc（移除 -Wno-graph_child_address 与 -f，剔除补丁中重复的 pwm@1941010）
 # ------------------------------------------------------------------------------
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
   sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 16384k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 16m/g' "$IMG_MK"
 fi
-find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address/-f/g' {} +
+
+# 彻底移除过时的 -Wno-graph_child_address，并清除可能残留的 -f 强制输出参数
+find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g; s/ -f / /g' {} +
+
+# 自动从 qualcommbe/patches-7.3 中剔除任何向 ipq9574.dtsi 重复添加 pwm@1941010 节点的补丁块
+if [ -d "$PATCH_DIR" ]; then
+  grep -rl "pwm@1941010" "$PATCH_DIR" | while read -r pfile; do
+    if grep -q "ipq9574\.dtsi" "$pfile"; then
+      echo ">>> [DTS Fix] Stripping duplicate pwm@1941010 hunk from $pfile"
+      awk '
+        /^@@ / {
+          if (buf != "" && buf !~ /\+[[:space:]]*pwm@1941010/) printf "%s", buf
+          buf = $0 "\n"
+          in_hunk = 1
+          next
+        }
+        in_hunk {
+          buf = buf $0 "\n"
+          next
+        }
+        { print }
+        END {
+          if (buf != "" && buf !~ /\+[[:space:]]*pwm@1941010/) printf "%s", buf
+        }
+      ' "$pfile" > /tmp/dts_fix.patch && mv /tmp/dts_fix.patch "$pfile"
+    fi
+  done
+fi
 
 # ------------------------------------------------------------------------------
 # 8. 同步三频 MLO 默认密码
