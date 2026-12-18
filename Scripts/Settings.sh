@@ -2,19 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 VIKINGYFY
 
-# ==============================================================================
-# 全局内核版本控制（日后切 Linux 7.4 只需修改此处两行即可无缝切换）
-# ==============================================================================
 TARGET_KVER_MAJOR="7.3"
 TARGET_KVER_PATCH=".9"
 
-# ==============================================================================
-# 第二阶段（--lock-config）：make defconfig 之后执行的最终配置锁定
-# 防止 make defconfig 刷新依赖树时把已内建或剔除的 kmod 重新拉回 .config
-# ==============================================================================
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
-
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
   echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
 
@@ -29,17 +21,13 @@ if [ "$1" = "--lock-config" ]; then
   for mod in "${EXCLUDED_KMODS[@]}"; do
     sed -i "/CONFIG_PACKAGE_${mod}/d" ./.config
   done
-
   echo ">>> [Stage 2] .config lock completed."
   exit 0
 fi
 
-# ==============================================================================
-# 第一阶段：源码注入、干净补丁迁移、精准 API 适配与 mainline 7 MiB 上限锁定
-# ==============================================================================
 echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings..."
 
-# 1. 定制默认主题、管理后台 IP、主机名与 Wi-Fi 默认参数（对齐 VIKINGYFY 框架）
+# 1. 定制主题、后台 IP、主机名与 Wi-Fi 默认参数
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
 find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
@@ -55,7 +43,7 @@ CFG_FILE="./package/base-files/files/bin/config_generate"
 sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG_FILE"
 sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
 
-# 2. 注入基础 LuCI 与测试内核编译开关
+# 2. 基础 LuCI 与内核开关
 {
   echo "CONFIG_PACKAGE_luci=y"
   echo "CONFIG_LUCI_LANG_zh_Hans=y"
@@ -69,9 +57,7 @@ sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
 [ -f "$GITHUB_WORKSPACE/Config/PRIVATE.txt" ] && cat "$GITHUB_WORKSPACE/Config/PRIVATE.txt" >> ./.config
 [ -n "$WRT_PACKAGE" ] && echo -e "$WRT_PACKAGE" >> ./.config
 
-# ------------------------------------------------------------------------------
-# 3. 注入 Linux 7.x 通用底座并同步官方 SHA256
-# ------------------------------------------------------------------------------
+# 3. 注入 Linux 7.3 通用底座并同步官方 SHA256
 echo ">>> [Kernel] Injecting Linux ${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} generic base..."
 git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
 [ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 "include/kernel-${TARGET_KVER_MAJOR}"
@@ -94,10 +80,7 @@ if [ -n "$KVER_FILE" ]; then
   fi
 fi
 
-# ------------------------------------------------------------------------------
-# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 平台补丁
-#    完整保留 SBE1V1K DTS（pwm-fan / gpio-hog / 0:ART MAC / wifi1~3）与 0326~0342/0507
-# ------------------------------------------------------------------------------
+# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 补丁并保留设备树/硬件兼容
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
 rm -rf "$PATCH_DIR"
 cp -rf target/linux/qualcommbe/patches-6.18 "$PATCH_DIR"
@@ -105,10 +88,7 @@ cp -f target/linux/qualcommbe/config-6.18 "target/linux/qualcommbe/config-${TARG
 sed -i "s/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 sed -i "s/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
 
-# 直接移除与 Linux 7.3 主线重复的 pwm@1941010 节点补丁（绝不使用 dtc -f）
 rm -f "$PATCH_DIR"/0402-arm64-dts-qcom-ipq9574-add-pwm-node.patch
-
-# 精准清理与 SBE1V1K 无关的公版 RDP433、IPQ5332 及 QCA8K DSA 冲突补丁
 rm -f "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch
 rm -f "$PATCH_DIR"/*-arm64-dts-qcom-*ipq5332*.patch
 rm -f "$PATCH_DIR"/*-arm64-dts-qcom-*IPQ5332*.patch
@@ -136,7 +116,6 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 使用 diff -u 生成 ppe_flowtable.c 缺失接口补丁
 TMP_ORIG="/tmp/ppe_flowtable_orig.c"
 TMP_NEW="/tmp/ppe_flowtable_new.c"
 cat << 'EOF' > "$TMP_ORIG"
@@ -184,7 +163,6 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c" \
         "$TMP_ORIG" "$TMP_NEW" > "$PATCH_DIR/9999-ppe-flowtable-k73-stubs.patch" || true
 rm -f "$TMP_ORIG" "$TMP_NEW"
 
-# 在 ppe/Makefile 的 ccflags-y 中统一补齐 ppe_vp.c 与 ppe_flowtable.c 所需的 DSA 协议常量
 TMP_MK_ORIG="/tmp/ppe_mk_orig"
 TMP_MK_NEW="/tmp/ppe_mk_new"
 cat << 'EOF' > "$TMP_MK_ORIG"
@@ -208,15 +186,25 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/Makefile" \
         "$TMP_MK_ORIG" "$TMP_MK_NEW" > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch" || true
 rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 
-# 直接替换已有 edma_port.c 及 qualcommbe/Makefile 编译目标中的 replace_params.limit
-find build_dir -path "*/linux-7.3.9/drivers/net/ethernet/qualcomm/ppe/edma_port.c" -exec sed -i 's/qopt->replace_params\.limit/0/g' {} + 2>/dev/null || true
-if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "replace_params\.limit" target/linux/qualcommbe/Makefile; then
-  sed -i '/KERNELRELEASE=/i\	$(SED) "s/qopt->replace_params\.limit/0/g" $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c 2>/dev/null || true' target/linux/qualcommbe/Makefile
+# 三层兜底修复 edma_port.c 中已移除的 replace_params.limit
+EDMA_REL="drivers/net/ethernet/qualcomm/ppe/edma_port.c"
+for f in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/$EDMA_REL" 2>/dev/null); do
+  sed -i 's/qopt->replace_params\.limit/0/g' "$f"
+  rm -f "$(dirname "$f")/edma_port.o" "$(dirname "$f")/.edma_port.o.cmd"
+done
+
+if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "edma_port_limit_fix" target/linux/qualcommbe/Makefile; then
+  awk '
+    !done && /BuildTarget/ {
+      print "# edma_port_limit_fix"
+      print "$(if $(wildcard $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c),$(shell sed -i '\''s/qopt->replace_params\\.limit/0/g'\'' $(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/edma_port.c))"
+      done=1
+    }
+    { print }
+  ' target/linux/qualcommbe/Makefile > /tmp/qbe_mk && mv /tmp/qbe_mk target/linux/qualcommbe/Makefile
 fi
 
-# ------------------------------------------------------------------------------
-# 5. 修复内核树外驱动、剔除无用冲突包与密码学模块路径重排
-# ------------------------------------------------------------------------------
+# 5. 树外驱动、ovpn-dco、mac80211 与密码学模块路径重排
 [ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && \
   sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
   package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
@@ -224,7 +212,7 @@ fi
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
 if [ -f package/kernel/mac80211/Makefile ]; then
-  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -type f \\( -name "*.c" -o -name "*.h" \\) -exec sed -i -E "s/([a-zA-Z0-9_]+)->ieee80211_ptr/\\1->dev.platform_data/g; s/([a-zA-Z0-9_]+)->dev\\.platform_data->/((struct wireless_dev *)(\\1->dev.platform_data))->/g; s/([a-zA-Z0-9_]+)->\\(\\(struct wireless_dev \\*\\)\\(([a-zA-Z0-9_]+)->dev\\.platform_data\\)\\)->/((struct wireless_dev *)(\\1->\\2->dev.platform_data))->/g; s/for_each_valid_link\\(([a-zA-Z0-9_]+)->dev\\.platform_data,/for_each_valid_link(((struct wireless_dev *)(\\1->dev.platform_data)),/g" {} +\n\t-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +\n\t-find $(PKG_BUILD_DIR) -path "*/net/wireless/sysfs.c" -exec sed -i "/extern .*mac_pton/d; /static ssize_t macaddress_store/i extern int mac_pton(const char *s, u8 *mac);" {} +' package/kernel/mac80211/Makefile
+  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +' package/kernel/mac80211/Makefile
 fi
 
 CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
@@ -232,7 +220,6 @@ if [ -f "$CRYPTO_MK" ]; then
   sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
   sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' "$CRYPTO_MK"
   sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' "$CRYPTO_MK"
-
   awk '
     /^define KernelPackage\/crypto-ghash$/ { skip=1; next }
     skip && /^endef$/ { skip=0; next }
@@ -241,9 +228,7 @@ if [ -f "$CRYPTO_MK" ]; then
   ' "$CRYPTO_MK" > /tmp/crypto.mk && mv /tmp/crypto.mk "$CRYPTO_MK"
 fi
 
-# ------------------------------------------------------------------------------
-# 6. 打包层容错 + apk 虚拟依赖自愈
-# ------------------------------------------------------------------------------
+# 6. 打包容错 + apk 虚拟依赖自愈
 [ -f include/kernel.mk ] && sed -i 's/exit 1/true/g' include/kernel.mk
 [ -f scripts/gen-dependencies.sh ] && printf '#!/bin/sh\nexit 0\n' > scripts/gen-dependencies.sh && chmod +x scripts/gen-dependencies.sh
 
@@ -254,20 +239,14 @@ if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; th
   }' "$KERNEL_PKG_MK"
 fi
 
-# ------------------------------------------------------------------------------
-# 7. 锁定 mainline 7 MiB 安全上限 + 仅移除过时的 -Wno-graph_child_address
-#    （不碰 Makefile 中合法的 -f 参数，确保 target/linux/prereq 正常通过）
-# ------------------------------------------------------------------------------
+# 7. 锁定 mainline 7 MiB 上限 + 仅移除 -Wno-graph_child_address
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
   sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 7168k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 7m/g' "$IMG_MK"
 fi
-
 find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g' {} +
 
-# ------------------------------------------------------------------------------
 # 8. 同步三频 MLO 默认密码
-# ------------------------------------------------------------------------------
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && \
   sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
 
