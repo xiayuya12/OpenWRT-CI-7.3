@@ -238,6 +238,7 @@ jobs:
           ROOT_DIR="/mnt/build_wrt"
           [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
           mkdir -p ./build-reports
+          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" tools/compile -j2 || make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" tools/compile -j1 V=s
           make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j$(nproc) BUILD_TIME_LOG="$PWD/build-reports/parallel.tsv" || \
             make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j1 V=s BUILD_TIME_LOG="$PWD/build-reports/serial.tsv"
 
