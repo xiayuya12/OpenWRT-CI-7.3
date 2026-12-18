@@ -7,6 +7,18 @@ TARGET_KVER_PATCH=".9"
 KVER_FULL="${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}"
 KVER_ARCHIVE="linux-${KVER_FULL}.tar.xz"
 
+# 自动解析真实 OpenWrt 源码根目录（避免 /mnt/build_wrt 与 ./wrt 错位）
+if [ -f "/mnt/build_wrt/include/toplevel.mk" ]; then
+  WRT_ROOT="/mnt/build_wrt"
+elif [ -f "./wrt/include/toplevel.mk" ]; then
+  WRT_ROOT="$(cd ./wrt && pwd)"
+elif [ -f "./include/toplevel.mk" ]; then
+  WRT_ROOT="$(pwd)"
+else
+  WRT_ROOT="/mnt/build_wrt"
+fi
+export TOPDIR="$WRT_ROOT"
+
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
@@ -27,7 +39,7 @@ if [ "$1" = "--lock-config" ]; then
   exit 0
 fi
 
-echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings..."
+echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings (TOPDIR=$WRT_ROOT)..."
 
 # 1. 定制主题、后台 IP、主机名与 Wi-Fi 默认参数
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
@@ -69,7 +81,7 @@ rm -rf "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
 [ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
 rm -rf /tmp/k73
 
-DL_DIRS="./dl /mnt/build_wrt/dl"
+DL_DIRS="./dl ${WRT_ROOT}/dl /mnt/build_wrt/dl"
 for d in $DL_DIRS; do
   mkdir -p "$d" 2>/dev/null || true
   rm -f "$d/${KVER_ARCHIVE}" "$d/${KVER_ARCHIVE}.*" "$d/sha256sums.asc" 2>/dev/null || true
@@ -155,11 +167,11 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
 fi
 
 # 清理 mdt_loader.h 历史内联定义，并在 qcom_q6v5_wcss_sec.c 补齐幂等转发兜底
-for h in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-${KVER_FULL}/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
+for h in $(find "${WRT_ROOT}/build_dir" build_dir -path "*/linux-${KVER_FULL}/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
   sed -i '/static inline size_t qcom_mdt_get_file_size/,/}/d; /#define qcom_mdt_get_file_size qcom_mdt_get_size/d' "$h"
 done
 
-for c in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-${KVER_FULL}/drivers/remoteproc/qcom_q6v5_wcss_sec.c" 2>/dev/null); do
+for c in $(find "${WRT_ROOT}/build_dir" build_dir -path "*/linux-${KVER_FULL}/drivers/remoteproc/qcom_q6v5_wcss_sec.c" 2>/dev/null); do
   if ! grep -q "qcom_mdt_get_file_size(" "$c"; then
     sed -i '/#include <linux\/soc\/qcom\/mdt_loader.h>/a #ifndef qcom_mdt_get_file_size\nstatic inline size_t qcom_mdt_get_file_size(const struct firmware *fw) { return qcom_mdt_get_size(fw); }\n#endif' "$c"
     KROOT="$(dirname "$c")/../.."
@@ -250,7 +262,7 @@ rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 
 # 三层兜底修复 edma_port.c 中已移除的 replace_params.limit
 EDMA_REL="drivers/net/ethernet/qualcomm/ppe/edma_port.c"
-for f in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-${KVER_FULL}/$EDMA_REL" 2>/dev/null); do
+for f in $(find "${WRT_ROOT}/build_dir" build_dir -path "*/linux-${KVER_FULL}/$EDMA_REL" 2>/dev/null); do
   sed -i 's/qopt->replace_params\.limit/0/g' "$f"
   rm -f "$(dirname "$f")/edma_port.o" "$(dirname "$f")/.edma_port.o.cmd"
 done
