@@ -116,6 +116,34 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
+# 补齐 mdt_loader.h 中 qcom_mdt_get_file_size 声明（修复 qcom_q6v5_wcss_sec.c 隐式声明）
+TMP_MDT_ORIG="/tmp/mdt_loader_orig.h"
+TMP_MDT_NEW="/tmp/mdt_loader_new.h"
+cat << 'EOF' > "$TMP_MDT_ORIG"
+size_t qcom_mdt_get_size(const struct firmware *fw);
+EOF
+
+cat << 'EOF' > "$TMP_MDT_NEW"
+size_t qcom_mdt_get_size(const struct firmware *fw);
+static inline size_t qcom_mdt_get_file_size(const struct firmware *fw)
+{
+	return qcom_mdt_get_size(fw);
+}
+EOF
+
+diff -u --label="a/include/linux/soc/qcom/mdt_loader.h" \
+        --label="b/include/linux/soc/qcom/mdt_loader.h" \
+        "$TMP_MDT_ORIG" "$TMP_MDT_NEW" > "$PATCH_DIR/9999-mdt-loader-k73-proto.patch" || true
+rm -f "$TMP_MDT_ORIG" "$TMP_MDT_NEW"
+
+for f in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
+  if ! grep -q "qcom_mdt_get_file_size" "$f"; then
+    sed -i '/qcom_mdt_get_size/a static inline size_t qcom_mdt_get_file_size(const struct firmware *fw) { return qcom_mdt_get_size(fw); }' "$f"
+    rm -f "$(dirname "$f")/../../../drivers/remoteproc/qcom_q6v5_wcss_sec.o" \
+          "$(dirname "$f")/../../../drivers/remoteproc/.qcom_q6v5_wcss_sec.o.cmd" 2>/dev/null || true
+  fi
+done
+
 TMP_ORIG="/tmp/ppe_flowtable_orig.c"
 TMP_NEW="/tmp/ppe_flowtable_new.c"
 cat << 'EOF' > "$TMP_ORIG"
