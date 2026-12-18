@@ -180,26 +180,25 @@ jobs:
           $GITHUB_WORKSPACE/Scripts/Handles.sh
           $GITHUB_WORKSPACE/.github/scripts/prepare-i2c-tools.sh
 
-      - name: Custom Settings & Final Config Lock
+      - name: Configure & Patch Source
+        if: ${{ !inputs.WRT_TEST }}
         run: |
-          cd ./wrt/
-
-          if [[ "${WRT_CONFIG,,}" == *"test"* ]]; then
-            cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt >> .config
-          else
-            cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt $GITHUB_WORKSPACE/Config/GENERAL.txt >> .config
-          fi
+          set -e
+          ROOT_DIR="/mnt/build_wrt"
+          [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
+          cd "$ROOT_DIR"
+          export TOPDIR="$ROOT_DIR"
 
           # 第一阶段：修改源码、内核补丁与基础配置
-          $GITHUB_WORKSPACE/Scripts/Settings.sh
-          $GITHUB_WORKSPACE/.github/scripts/prepare-build-host.sh
+          "$GITHUB_WORKSPACE/Scripts/Settings.sh"
+          "$GITHUB_WORKSPACE/.github/scripts/prepare-build-host.sh"
 
           # 展开完整依赖树
-          make defconfig -j$(nproc)
+          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" defconfig -j$(nproc)
 
           # 第二阶段：锁定最终防错开关，防止被 defconfig 重置
-          $GITHUB_WORKSPACE/Scripts/Settings.sh --lock-config
-          make clean -j$(nproc)
+          "$GITHUB_WORKSPACE/Scripts/Settings.sh" --lock-config
+
 
       - name: Prepare Rust Toolchain
         if: ${{ !inputs.WRT_TEST }}
