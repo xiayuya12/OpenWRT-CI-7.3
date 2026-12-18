@@ -221,10 +221,12 @@ jobs:
       - name: Compile Firmware
         if: ${{ !inputs.WRT_TEST }}
         run: |
-          cd ./wrt/
-          mkdir -p $GITHUB_WORKSPACE/build-reports
-          make -j$(nproc) BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-reports/parallel.tsv" || \
-            make -j1 V=s BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-reports/serial.tsv"
+          ROOT_DIR="/mnt/build_wrt"
+          [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
+          mkdir -p ./build-reports
+          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j$(nproc) BUILD_TIME_LOG="$PWD/build-reports/parallel.tsv" || \
+            make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j1 V=s BUILD_TIME_LOG="$PWD/build-reports/serial.tsv"
+
 
       - name: Collect Build Reports
         if: ${{ !inputs.WRT_TEST && always() }}
