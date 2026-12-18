@@ -205,6 +205,20 @@ jobs:
         run: |
           cd ./wrt/
           $GITHUB_WORKSPACE/.github/scripts/prepare-rust.sh
+      - name: Probe 6.18.67 leak before download
+        run: |
+          ROOT_DIR="/mnt/build_wrt"
+          [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
+          echo "=== kernel version / hash ==="
+          grep -rn "LINUX_VERSION-\|LINUX_KERNEL_HASH-\|KERNEL_PATCHVER\|KERNEL_TESTING_PATCHVER" \
+           "$ROOT_DIR/target/linux/qualcommbe/Makefile" \
+           "$ROOT_DIR/target/linux/generic/" \
+           "$ROOT_DIR/include/" 2>/dev/null | head -n 60 || true
+          echo "=== 6.18.67 references ==="
+          grep -rn "6\.18\.67\|97d810a1a5256a9216d658d08e2912b5206b54f4b6e35c690b8a8792d074e6c7" \
+           "$ROOT_DIR/target/" "$ROOT_DIR/include/" "$ROOT_DIR/package/" 2>/dev/null | head -n 40 || true
+          echo "=== dl cleanup ==="
+          rm -f "$ROOT_DIR/dl/linux-6.18.67"* "$ROOT_DIR/dl/linux-7.3.9.tar.xz.lock" 2>/dev/null || true
 
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
