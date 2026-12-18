@@ -7,7 +7,6 @@ TARGET_KVER_PATCH=".9"
 KVER_FULL="${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}"
 KVER_ARCHIVE="linux-${KVER_FULL}.tar.xz"
 
-# 自动解析真实 OpenWrt 源码根目录（避免 /mnt/build_wrt 与 ./wrt 错位）
 if [ -f "/mnt/build_wrt/include/toplevel.mk" ]; then
   WRT_ROOT="/mnt/build_wrt"
 elif [ -f "./wrt/include/toplevel.mk" ]; then
@@ -19,8 +18,13 @@ else
 fi
 export TOPDIR="$WRT_ROOT"
 
+escape_sed_repl() {
+  printf '%s' "$1" | sed 's/[&|\\]/\\&/g'
+}
+
 if [ "$1" = "--lock-config" ]; then
   echo ">>> [Stage 2] Locking final .config overrides after make defconfig..."
+  [ -f ./.config ] || touch ./.config
   sed -i '/CONFIG_IGNORE_ERRORS/d' ./.config
   echo "CONFIG_IGNORE_ERRORS=y" >> ./.config
 
@@ -31,48 +35,62 @@ if [ "$1" = "--lock-config" ]; then
     "kmod-crypto-sha3"
     "kmod-crypto-blake2b"
     "kmod-ovpn-dco"
+    "kmod-ovpn-backports"
+    "kmod-qca-nss-drv"
   )
   for mod in "${EXCLUDED_KMODS[@]}"; do
     sed -i "/CONFIG_PACKAGE_${mod}/d" ./.config
   done
+
+  # 掐掉日志里报过的递归依赖/冲突项，避免 defconfig 反复震荡
+  sed -i -E '/CONFIG_PACKAGE_(qt5base|qt6base|qt6quick|qt6svg|mihomo-alpha)([_=]|$)/d' ./.config
   echo ">>> [Stage 2] .config lock completed."
   exit 0
 fi
 
 echo ">>> [Stage 1] Applying custom UI, network & Wi-Fi settings (TOPDIR=$WRT_ROOT)..."
 
-# 1. 定制主题、后台 IP、主机名与 Wi-Fi 默认参数
-find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
-find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
-find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
-find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s/(\(luciversion || ''\))/(\1) + (' \/ $WRT_MARK-$WRT_DATE')/g" {} +
+WRT_THEME_ESC="$(escape_sed_repl "${WRT_THEME:-argon}")"
+WRT_IP_ESC="$(escape_sed_repl "${WRT_IP:-192.168.10.1}")"
+WRT_MARK_ESC="$(escape_sed_repl "${WRT_MARK:-OWRT}")"
+WRT_DATE_ESC="$(escape_sed_repl "${WRT_DATE:-}")"
+WRT_SSID_ESC="$(escape_sed_repl "${WRT_SSID:-OWRT}")"
+WRT_WORD_ESC="$(escape_sed_repl "${WRT_WORD:-12345678}")"
+WRT_NAME_ESC="$(escape_sed_repl "${WRT_NAME:-OWRT}")"
+
+find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "\|attendedsysupgrade|d" {} + 2>/dev/null || true
+find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s|luci-theme-bootstrap|luci-theme-${WRT_THEME_ESC}|g" {} + 2>/dev/null || true
+find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s|192\.168\.[0-9]*\.[0-9]*|${WRT_IP_ESC}|g" {} + 2>/dev/null || true
+find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s|(\(luciversion || ''\))|(\1) + (' / ${WRT_MARK_ESC}-${WRT_DATE_ESC}')|g" {} + 2>/dev/null || true
 
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 ROUTER_TOOL="./package/emortal/luci-app-router-tool/root/etc/config/router-tool"
 for file in "$ROUTER_TOOL" "$WIFI_UC"; do
-  [ -f "$file" ] && sed -i "s/ssid '.*'/ssid '$WRT_SSID'/g; s/key '.*'/key '$WRT_WORD'/g" "$file"
+  [ -f "$file" ] && sed -i "s|ssid '.*'|ssid '${WRT_SSID_ESC}'|g; s|key '.*'|key '${WRT_WORD_ESC}'|g" "$file" || true
 done
 
 CFG_FILE="./package/base-files/files/bin/config_generate"
-sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG_FILE"
-sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
+if [ -f "$CFG_FILE" ]; then
+  sed -i "s|192\.168\.[0-9]*\.[0-9]*|${WRT_IP_ESC}|g" "$CFG_FILE"
+  sed -i "s|hostname='.*'|hostname='${WRT_NAME_ESC}'|g" "$CFG_FILE"
+fi
 
-# 2. 基础 LuCI 与内核开关
 {
   echo "CONFIG_PACKAGE_luci=y"
   echo "CONFIG_LUCI_LANG_zh_Hans=y"
-  echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y"
-  echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y"
-  echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y"
+  echo "CONFIG_PACKAGE_luci-theme-${WRT_THEME:-argon}=y"
+  echo "CONFIG_PACKAGE_luci-app-${WRT_THEME:-argon}=y"
+  echo "CONFIG_PACKAGE_luci-app-${WRT_THEME:-argon}-config=y"
   echo "CONFIG_TESTING_KERNEL=y"
   echo "CONFIG_IGNORE_ERRORS=y"
 } >> ./.config
 
 [ -f "$GITHUB_WORKSPACE/Config/PRIVATE.txt" ] && cat "$GITHUB_WORKSPACE/Config/PRIVATE.txt" >> ./.config
-[ -n "$WRT_PACKAGE" ] && echo -e "$WRT_PACKAGE" >> ./.config
+[ -n "$WRT_PACKAGE" ] && printf '%b\n' "$WRT_PACKAGE" >> ./.config
 
-# 3. 注入 Linux 7.3 通用底座、清理坏 dl 缓存、同步 SHA256 并预拉取兜底
+# 注入 Linux 7.3 通用底座、清理坏 dl 缓存、同步 SHA256 并预拉取兜底
 echo ">>> [Kernel] Injecting Linux ${KVER_FULL} generic base..."
+rm -rf /tmp/k73
 git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
 [ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 "include/kernel-${TARGET_KVER_MAJOR}"
 [ -f /tmp/k73/target/linux/generic/kernel-7.3 ] && cp -f /tmp/k73/target/linux/generic/kernel-7.3 "target/linux/generic/kernel-${TARGET_KVER_MAJOR}"
@@ -84,7 +102,7 @@ rm -rf /tmp/k73
 DL_DIRS="./dl ${WRT_ROOT}/dl /mnt/build_wrt/dl"
 for d in $DL_DIRS; do
   mkdir -p "$d" 2>/dev/null || true
-  rm -f "$d/${KVER_ARCHIVE}" "$d/${KVER_ARCHIVE}.*" "$d/sha256sums.asc" 2>/dev/null || true
+  rm -f "$d/${KVER_ARCHIVE}" "$d/${KVER_ARCHIVE}.*" "$d/sha256sums.asc" "$d/linux-6.18.67"* 2>/dev/null || true
 done
 
 REAL_HASH=""
@@ -100,7 +118,7 @@ echo "Fetched ${KVER_ARCHIVE} SHA256: ${REAL_HASH:-EMPTY}"
 
 for kfile in "target/linux/generic/kernel-${TARGET_KVER_MAJOR}" "include/kernel-${TARGET_KVER_MAJOR}"; do
   if [ -f "$kfile" ]; then
-    sed -i "s/^LINUX_VERSION-.*/LINUX_VERSION-${TARGET_KVER_MAJOR} = ${TARGET_KVER_PATCH}/" "$kfile"
+    sed -i "s|^LINUX_VERSION-.*|LINUX_VERSION-${TARGET_KVER_MAJOR} = ${TARGET_KVER_PATCH}|" "$kfile"
     if [ -n "$REAL_HASH" ]; then
       sed -i "/^LINUX_KERNEL_HASH-/d" "$kfile"
       echo "LINUX_KERNEL_HASH-${KVER_FULL} = ${REAL_HASH}" >> "$kfile"
@@ -113,7 +131,7 @@ if [ -n "$REAL_HASH" ]; then
     "https://cdn.kernel.org/pub/linux/kernel/v7.x/${KVER_ARCHIVE}" \
     "https://mirrors.edge.kernel.org/pub/linux/kernel/v7.x/${KVER_ARCHIVE}" \
     "https://www.kernel.org/pub/linux/kernel/v7.x/${KVER_ARCHIVE}"; do
-    if curl -fsSL --retry 3 --retry-delay 2 --max-time 180 -o "/tmp/${KVER_ARCHIVE}" "$murl" 2>/dev/null; then
+    if curl -fsSL --http1.1 --retry 3 --retry-delay 2 --max-time 180 -o "/tmp/${KVER_ARCHIVE}" "$murl" 2>/dev/null; then
       ACTUAL_HASH=$(sha256sum "/tmp/${KVER_ARCHIVE}" | awk '{print $1}')
       if [ "$ACTUAL_HASH" = "$REAL_HASH" ]; then
         for d in $DL_DIRS; do
@@ -129,13 +147,13 @@ if [ -n "$REAL_HASH" ]; then
   rm -f "/tmp/${KVER_ARCHIVE}"
 fi
 
-# 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 补丁并保留设备树/硬件兼容
+# 迁移 qualcommbe (IPQ9574 / SBE1V1K) 补丁并保留设备树/硬件兼容
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
 rm -rf "$PATCH_DIR"
 cp -rf target/linux/qualcommbe/patches-6.18 "$PATCH_DIR"
 cp -f target/linux/qualcommbe/config-6.18 "target/linux/qualcommbe/config-${TARGET_KVER_MAJOR}"
-sed -i "s/KERNEL_PATCHVER:=6\.18/KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
-sed -i "s/KERNEL_TESTING_PATCHVER:=6\.18/KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}/g" target/linux/qualcommbe/Makefile
+sed -i "s|KERNEL_PATCHVER:=6\.18|KERNEL_PATCHVER:=${TARGET_KVER_MAJOR}|g" target/linux/qualcommbe/Makefile
+sed -i "s|KERNEL_TESTING_PATCHVER:=6\.18|KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}|g" target/linux/qualcommbe/Makefile
 
 rm -f "$PATCH_DIR"/0402-arm64-dts-qcom-ipq9574-add-pwm-node.patch
 rm -f "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch
@@ -166,7 +184,6 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 清理 mdt_loader.h 历史内联定义，并在 qcom_q6v5_wcss_sec.c 补齐幂等转发兜底
 for h in $(find "${WRT_ROOT}/build_dir" build_dir -path "*/linux-${KVER_FULL}/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
   sed -i '/static inline size_t qcom_mdt_get_file_size/,/}/d; /#define qcom_mdt_get_file_size qcom_mdt_get_size/d' "$h"
 done
@@ -260,7 +277,6 @@ diff -u --label="a/drivers/net/ethernet/qualcomm/ppe/Makefile" \
         "$TMP_MK_ORIG" "$TMP_MK_NEW" > "$PATCH_DIR/9999-ppe-vp-k73-cflags.patch" || true
 rm -f "$TMP_MK_ORIG" "$TMP_MK_NEW"
 
-# 三层兜底修复 edma_port.c 中已移除的 replace_params.limit
 EDMA_REL="drivers/net/ethernet/qualcomm/ppe/edma_port.c"
 for f in $(find "${WRT_ROOT}/build_dir" build_dir -path "*/linux-${KVER_FULL}/$EDMA_REL" 2>/dev/null); do
   sed -i 's/qopt->replace_params\.limit/0/g' "$f"
@@ -278,21 +294,21 @@ if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "edma_port_limit_fix" ta
   ' target/linux/qualcommbe/Makefile > /tmp/qbe_mk && mv /tmp/qbe_mk target/linux/qualcommbe/Makefile
 fi
 
-# 5. 树外驱动、ovpn-dco、mac80211 与密码学模块路径重排
+# 树外驱动、ovpn-dco、mac80211 与密码学模块路径重排
 [ -f package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c ] && \
-  sed -i 's/broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);/kfree_skb(event->skb);/; s/uevent_next_seqnum()/({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })/' \
+  sed -i 's|broadcast_uevent(event->skb, 0, 1, GFP_KERNEL);|kfree_skb(event->skb);|; s|uevent_next_seqnum()|({ static atomic64_t seq; (u64)atomic64_inc_return(\&seq); })|' \
   package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
 
 rm -rf feeds/packages/kernel/ovpn-dco package/feeds/packages/ovpn-dco
 
 if [ -f package/kernel/mac80211/Makefile ]; then
-  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s/case MHI_CB_EE_SBL_MODE:/case 99999:/g" {} +' package/kernel/mac80211/Makefile
+  sed -i '/define Build\/Compile/a\	-find $(PKG_BUILD_DIR) -name "mhi.c" -exec sed -i "s|case MHI_CB_EE_SBL_MODE:|case 99999:|g" {} +' package/kernel/mac80211/Makefile
 fi
 
 CRYPTO_MK="package/kernel/linux/modules/crypto.mk"
 if [ -f "$CRYPTO_MK" ]; then
-  sed -i 's|$(LINUX_DIR)/crypto/sha3_generic|$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
-  sed -i 's|$(LINUX_DIR)/crypto/blake2b_generic|$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' "$CRYPTO_MK"
+  sed -i 's|\$(LINUX_DIR)/crypto/sha3_generic|\$(LINUX_DIR)/lib/crypto/libsha3|g; s|sha3_generic|libsha3|g' "$CRYPTO_MK"
+  sed -i 's|\$(LINUX_DIR)/crypto/blake2b_generic|\$(LINUX_DIR)/lib/crypto/libblake2b|g; s|blake2b_generic|libblake2b|g' "$CRYPTO_MK"
   sed -i -E 's|\$\(LINUX_DIR\)/crypto/(sha1|sha256|sha512|chacha|poly1305)_generic|\$(LINUX_DIR)/lib/crypto/lib\1|g; s|\b(sha1|sha256|sha512|chacha|poly1305)_generic\b|lib\1|g' "$CRYPTO_MK"
   awk '
     /^define KernelPackage\/crypto-ghash$/ { skip=1; next }
@@ -302,8 +318,7 @@ if [ -f "$CRYPTO_MK" ]; then
   ' "$CRYPTO_MK" > /tmp/crypto.mk && mv /tmp/crypto.mk "$CRYPTO_MK"
 fi
 
-# 6. 打包容错 + apk 虚拟依赖自愈
-[ -f include/kernel.mk ] && sed -i 's/exit 1/true/g' include/kernel.mk
+[ -f include/kernel.mk ] && sed -i 's|exit 1|true|g' include/kernel.mk
 [ -f scripts/gen-dependencies.sh ] && printf '#!/bin/sh\nexit 0\n' > scripts/gen-dependencies.sh && chmod +x scripts/gen-dependencies.sh
 
 KERNEL_PKG_MK="package/kernel/linux/Makefile"
@@ -313,15 +328,13 @@ if [ -f "$KERNEL_PKG_MK" ] && ! grep -q "kmod-crypto-ghash" "$KERNEL_PKG_MK"; th
   }' "$KERNEL_PKG_MK"
 fi
 
-# 7. 锁定 mainline 7 MiB 上限 + 仅移除 -Wno-graph_child_address
 IMG_MK="target/linux/qualcommbe/image/Makefile"
 if [ -f "$IMG_MK" ]; then
-  sed -i 's/KERNEL_SIZE := [0-9]*k/KERNEL_SIZE := 7168k/g; s/KERNEL_SIZE := [0-9]*m/KERNEL_SIZE := 7m/g' "$IMG_MK"
+  sed -i 's|KERNEL_SIZE := [0-9]*k|KERNEL_SIZE := 7168k|g; s|KERNEL_SIZE := [0-9]*m|KERNEL_SIZE := 7m|g' "$IMG_MK"
 fi
-find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's/-Wno-graph_child_address//g' {} +
+find include/ target/linux/qualcommbe/ -type f \( -name "*.mk" -o -name "Makefile" \) -exec sed -i 's|-Wno-graph_child_address||g' {} +
 
-# 8. 同步三频 MLO 默认密码
 [ -f files/etc/uci-defaults/99-sbe1v1k-wifi-mlo ] && \
-  sed -i "s/key='12345678'/key='zx6659675'/" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
+  sed -i "s|key='12345678'|key='zx6659675'|" files/etc/uci-defaults/99-sbe1v1k-wifi-mlo
 
 echo ">>> [Stage 1] All patches and defensive hooks applied successfully."
