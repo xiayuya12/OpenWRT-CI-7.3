@@ -205,6 +205,7 @@ jobs:
         run: |
           cd ./wrt/
           $GITHUB_WORKSPACE/.github/scripts/prepare-rust.sh
+     
       - name: Probe 6.18.67 leak before download
         run: |
           ROOT_DIR="/mnt/build_wrt"
