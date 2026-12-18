@@ -210,8 +210,13 @@ jobs:
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
         run: |
-          cd ./wrt/
-          make download -j$(nproc)
+          cd ./wrt
+          pwd
+          ls -ld dl /mnt/build_wrt/dl 2>/dev/null || true
+          make download -j$(nproc) || {
+            echo "=== Retry target/linux download with V=s ==="
+            make -j1 V=s -C target/linux download
+          }
 
       - name: Compile Firmware
         if: ${{ !inputs.WRT_TEST }}
