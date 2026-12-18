@@ -82,7 +82,7 @@ for hurl in \
   "https://www.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc"; do
   REAL_HASH=$(curl -fsSL --retry 3 --retry-delay 2 --max-time 25 "$hurl" 2>/dev/null \
     | awk -v f="$KVER_ARCHIVE" '$2 == f || $2 ~ ("/" f "$") {print $1; exit}')
-  [ -n "$REAL_HASH" ] && break
+  echo "$REAL_HASH" | grep -Eq '^[0-9a-f]{64}$' && break || REAL_HASH=""
 done
 echo "Fetched ${KVER_ARCHIVE} SHA256: ${REAL_HASH:-EMPTY}"
 
