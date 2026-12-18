@@ -99,6 +99,7 @@ rm -f "$PATCH_DIR"/0609-net-clear-routed-dsa-offload-mark.patch
 rm -f "$PATCH_DIR"/2029-arm64-dts-qcom-qpic-nand-topology.patch
 rm -f "$PATCH_DIR"/2050-arm64-dts-qcom-add-wifi-node-for-IPQ5332-based-RDP44.patch
 rm -f "$PATCH_DIR"/0699-net-ppe-keep-rtl837x-conduit-vlan-parsing-active.patch
+rm -f "$PATCH_DIR"/9999-mdt-loader-k73-proto.patch
 
 if [ -f "$PATCH_DIR/0663-net-ppe-direct-switch-transport.patch" ]; then
   awk '/^(diff --git|---) a\/arch\/arm64\/boot\/dts\/qcom\/ipq5332\.dtsi/{skip=1; next} /^(diff --git|---) a\//{skip=0} !skip' \
@@ -116,32 +117,12 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 补齐 mdt_loader.h 中 qcom_mdt_get_file_size 声明（修复 qcom_q6v5_wcss_sec.c 隐式声明）
-TMP_MDT_ORIG="/tmp/mdt_loader_orig.h"
-TMP_MDT_NEW="/tmp/mdt_loader_new.h"
-cat << 'EOF' > "$TMP_MDT_ORIG"
-size_t qcom_mdt_get_size(const struct firmware *fw);
-EOF
-
-cat << 'EOF' > "$TMP_MDT_NEW"
-size_t qcom_mdt_get_size(const struct firmware *fw);
-static inline size_t qcom_mdt_get_file_size(const struct firmware *fw)
-{
-	return qcom_mdt_get_size(fw);
-}
-EOF
-
-diff -u --label="a/include/linux/soc/qcom/mdt_loader.h" \
-        --label="b/include/linux/soc/qcom/mdt_loader.h" \
-        "$TMP_MDT_ORIG" "$TMP_MDT_NEW" > "$PATCH_DIR/9999-mdt-loader-k73-proto.patch" || true
-rm -f "$TMP_MDT_ORIG" "$TMP_MDT_NEW"
-
+# 清理 mdt_loader.h 上轮注入的内联定义并重置相关 .o/.cmd 缓存
 for f in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
-  if ! grep -q "qcom_mdt_get_file_size" "$f"; then
-    sed -i '/qcom_mdt_get_size/a static inline size_t qcom_mdt_get_file_size(const struct firmware *fw) { return qcom_mdt_get_size(fw); }' "$f"
-    rm -f "$(dirname "$f")/../../../drivers/remoteproc/qcom_q6v5_wcss_sec.o" \
-          "$(dirname "$f")/../../../drivers/remoteproc/.qcom_q6v5_wcss_sec.o.cmd" 2>/dev/null || true
-  fi
+  sed -i '/static inline size_t qcom_mdt_get_file_size/,/}/d' "$f"
+  KROOT="$(dirname "$f")/../../.."
+  rm -f "$KROOT/drivers/soc/qcom/mdt_loader.o" "$KROOT/drivers/soc/qcom/.mdt_loader.o.cmd" \
+        "$KROOT/drivers/remoteproc/qcom_q6v5_wcss_sec.o" "$KROOT/drivers/remoteproc/.qcom_q6v5_wcss_sec.o.cmd" 2>/dev/null || true
 done
 
 TMP_ORIG="/tmp/ppe_flowtable_orig.c"
