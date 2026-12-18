@@ -117,13 +117,29 @@ if [ -f "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch" ]; then
     mv /tmp/2010-03.patch "$PATCH_DIR/2010-03-remoteproc-qcom-wcss-userpd-bootargs.patch"
 fi
 
-# 清理 mdt_loader.h 上轮注入的内联定义并重置相关 .o/.cmd 缓存
-for f in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
-  sed -i '/static inline size_t qcom_mdt_get_file_size/,/}/d' "$f"
-  KROOT="$(dirname "$f")/../../.."
-  rm -f "$KROOT/drivers/soc/qcom/mdt_loader.o" "$KROOT/drivers/soc/qcom/.mdt_loader.o.cmd" \
-        "$KROOT/drivers/remoteproc/qcom_q6v5_wcss_sec.o" "$KROOT/drivers/remoteproc/.qcom_q6v5_wcss_sec.o.cmd" 2>/dev/null || true
+# 清理 mdt_loader.h 历史内联定义，并在 qcom_q6v5_wcss_sec.c 补齐幂等转发兜底
+for h in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/include/linux/soc/qcom/mdt_loader.h" 2>/dev/null); do
+  sed -i '/static inline size_t qcom_mdt_get_file_size/,/}/d; /#define qcom_mdt_get_file_size qcom_mdt_get_size/d' "$h"
 done
+
+for c in $(find /mnt/build_wrt/build_dir build_dir -path "*/linux-7.3.9/drivers/remoteproc/qcom_q6v5_wcss_sec.c" 2>/dev/null); do
+  if ! grep -q "qcom_mdt_get_file_size(" "$c"; then
+    sed -i '/#include <linux\/soc\/qcom\/mdt_loader.h>/a #ifndef qcom_mdt_get_file_size\nstatic inline size_t qcom_mdt_get_file_size(const struct firmware *fw) { return qcom_mdt_get_size(fw); }\n#endif' "$c"
+    KROOT="$(dirname "$c")/../.."
+    rm -f "$KROOT/drivers/remoteproc/qcom_q6v5_wcss_sec.o" "$KROOT/drivers/remoteproc/.qcom_q6v5_wcss_sec.o.cmd" 2>/dev/null || true
+  fi
+done
+
+if [ -f target/linux/qualcommbe/Makefile ] && ! grep -q "wcss_sec_mdt_fix" target/linux/qualcommbe/Makefile; then
+  awk '
+    !done && /BuildTarget/ {
+      print "# wcss_sec_mdt_fix"
+      print "$(if $(wildcard $(LINUX_DIR)/drivers/remoteproc/qcom_q6v5_wcss_sec.c),$(shell grep -q \"qcom_mdt_get_file_size(\" $(LINUX_DIR)/drivers/remoteproc/qcom_q6v5_wcss_sec.c || sed -i '\''/#include <linux\\/soc\\/qcom\\/mdt_loader.h>/a #ifndef qcom_mdt_get_file_size\\nstatic inline size_t qcom_mdt_get_file_size(const struct firmware *fw) { return qcom_mdt_get_size(fw); }\\n#endif'\'' $(LINUX_DIR)/drivers/remoteproc/qcom_q6v5_wcss_sec.c))"
+      done=1
+    }
+    { print }
+  ' target/linux/qualcommbe/Makefile > /tmp/qbe_mk2 && mv /tmp/qbe_mk2 target/linux/qualcommbe/Makefile
+fi
 
 TMP_ORIG="/tmp/ppe_flowtable_orig.c"
 TMP_NEW="/tmp/ppe_flowtable_new.c"
