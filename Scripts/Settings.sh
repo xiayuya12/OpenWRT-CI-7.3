@@ -57,7 +57,7 @@ sed -i "s/hostname='.*'/hostname='$WRT_NAME'/g" "$CFG_FILE"
 [ -f "$GITHUB_WORKSPACE/Config/PRIVATE.txt" ] && cat "$GITHUB_WORKSPACE/Config/PRIVATE.txt" >> ./.config
 [ -n "$WRT_PACKAGE" ] && echo -e "$WRT_PACKAGE" >> ./.config
 
-# 3. 注入 Linux 7.3 通用底座并同步官方 SHA256
+# 3. 注入 Linux 7.3 通用底座、清理坏 dl 缓存并同步官方 SHA256
 echo ">>> [Kernel] Injecting Linux ${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} generic base..."
 git clone --depth=1 -b kernel73 https://github.com/OpenWRT-fanboy/OpenW1700k.git /tmp/k73
 [ -f /tmp/k73/include/kernel-7.3 ] && cp -f /tmp/k73/include/kernel-7.3 "include/kernel-${TARGET_KVER_MAJOR}"
@@ -67,18 +67,24 @@ rm -rf "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
 [ -d /tmp/k73/target/linux/generic/patches-7.3 ] && cp -rf /tmp/k73/target/linux/generic/patches-7.3 "target/linux/generic/patches-${TARGET_KVER_MAJOR}"
 rm -rf /tmp/k73
 
-KVER_FILE=""
-[ -f "target/linux/generic/kernel-${TARGET_KVER_MAJOR}" ] && KVER_FILE="target/linux/generic/kernel-${TARGET_KVER_MAJOR}"
-[ -z "$KVER_FILE" ] && [ -f "include/kernel-${TARGET_KVER_MAJOR}" ] && KVER_FILE="include/kernel-${TARGET_KVER_MAJOR}"
-if [ -n "$KVER_FILE" ]; then
-  sed -i "s/^LINUX_VERSION-.*/LINUX_VERSION-${TARGET_KVER_MAJOR} = ${TARGET_KVER_PATCH}/" "$KVER_FILE"
-  REAL_HASH=$(curl -sL https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc | grep "linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz" | awk '{print $1}')
-  echo "Fetched linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz SHA256: $REAL_HASH"
-  if [ -n "$REAL_HASH" ]; then
-    sed -i "/^LINUX_KERNEL_HASH-/d" "$KVER_FILE"
-    echo "LINUX_KERNEL_HASH-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} = ${REAL_HASH}" >> "$KVER_FILE"
+# 清理可能残缺的内核源码归档（兼容 /mnt/build_wrt/dl 与当前仓库 dl）
+rm -f dl/linux-7.3.9.tar.* dl/linux-7.3.9.tar.*.sha256 \
+      /mnt/build_wrt/dl/linux-7.3.9.tar.* /mnt/build_wrt/dl/linux-7.3.9.tar.*.sha256 2>/dev/null || true
+
+REAL_HASH=$(curl -fsSL --retry 4 --retry-delay 2 --max-time 30 \
+  https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc \
+  | awk -v f="linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz" '$2 == f || $2 ~ ("/" f "$") {print $1; exit}')
+echo "Fetched linux-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH}.tar.xz SHA256: ${REAL_HASH:-EMPTY}"
+
+for kfile in "target/linux/generic/kernel-${TARGET_KVER_MAJOR}" "include/kernel-${TARGET_KVER_MAJOR}"; do
+  if [ -f "$kfile" ]; then
+    sed -i "s/^LINUX_VERSION-.*/LINUX_VERSION-${TARGET_KVER_MAJOR} = ${TARGET_KVER_PATCH}/" "$kfile"
+    if [ -n "$REAL_HASH" ]; then
+      sed -i "/^LINUX_KERNEL_HASH-/d" "$kfile"
+      echo "LINUX_KERNEL_HASH-${TARGET_KVER_MAJOR}${TARGET_KVER_PATCH} = ${REAL_HASH}" >> "$kfile"
+    fi
   fi
-fi
+done
 
 # 4. 迁移 qualcommbe (IPQ9574 / SBE1V1K) 补丁并保留设备树/硬件兼容
 PATCH_DIR="target/linux/qualcommbe/patches-${TARGET_KVER_MAJOR}"
