@@ -210,13 +210,13 @@ jobs:
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
         run: |
-          cd ./wrt
-          pwd
-          ls -ld dl /mnt/build_wrt/dl 2>/dev/null || true
-          make download -j$(nproc) || {
+          ROOT_DIR="/mnt/build_wrt"
+          [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
+          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" download -j$(nproc) || {
             echo "=== Retry target/linux download with V=s ==="
-            make -j1 V=s -C target/linux download
+            make -j1 V=s -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" target/linux/download
           }
+
 
       - name: Compile Firmware
         if: ${{ !inputs.WRT_TEST }}
