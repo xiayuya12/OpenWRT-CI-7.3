@@ -232,15 +232,65 @@ jobs:
           }
 
 
-      - name: Compile Firmware
+      - name: Compile Firmware (7.3.9 Staged)
         if: ${{ !inputs.WRT_TEST }}
+        shell: bash
         run: |
-          ROOT_DIR="/mnt/build_wrt"
-          [ -f "$ROOT_DIR/include/toplevel.mk" ] || ROOT_DIR="$(cd ./wrt && pwd)"
-          mkdir -p ./build-reports
-          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" tools/compile -j2 || make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" tools/compile -j1 V=s
-          make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j$(nproc) BUILD_TIME_LOG="$PWD/build-reports/parallel.tsv" || \
-            make -C "$ROOT_DIR" TOPDIR="$ROOT_DIR" -j1 V=s BUILD_TIME_LOG="$PWD/build-reports/serial.tsv"
+          set -o pipefail
+
+          WORKDIR="/mnt/build_wrt"
+          [ -d "$WORKDIR" ] || WORKDIR="$GITHUB_WORKSPACE/wrt"
+          cd "$WORKDIR" || exit 1
+
+          HOST_JOBS=$(( $(nproc) > 4 ? 4 : $(nproc) ))
+          BUILD_JOBS=$(nproc)
+
+          dump_logs() {
+            local stage="$1"
+            echo "=== [FAIL] Stage: ${stage} ==="
+            echo "--- .config sync check ---"
+            make -n world 2>&1 | grep -iE "out of sync|error:|warning:" | head -n 20 || true
+            echo "--- target/linux .rej files ---"
+            find ./target/linux/qualcommbe -name "*.rej" 2>/dev/null | head -n 30 || true
+            echo "--- bpf-headers logs ---"
+            find ./logs/package/kernel/bpf-headers -type f -exec tail -n 50 {} + 2>/dev/null || true
+            echo "--- mac80211 logs ---"
+            find ./logs/package/kernel/mac80211 -type f -exec tail -n 50 {} + 2>/dev/null || true
+            echo "--- recent build errors ---"
+            grep -rnE "error:|FAILED|undefined reference|modpost" ./logs/ 2>/dev/null | tail -n 40 || true
+          }
+
+          echo "[1/3] Convergence defconfig + tools/compile (-j${HOST_JOBS})"
+          make defconfig || { dump_logs "defconfig"; exit 1; }
+          make -j"${HOST_JOBS}" tools/compile V=s 2>&1 | tee ./logs/stage1-tools.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            dump_logs "tools/compile"
+            tail -n 80 ./logs/stage1-tools.log 2>/dev/null || true
+            exit "$rc"
+          fi
+
+          echo "[2/3] target/linux/compile (-j${BUILD_JOBS})"
+          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee ./logs/stage2-kernel.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            dump_logs "target/linux/compile"
+            tail -n 80 ./logs/stage2-kernel.log 2>/dev/null || true
+            exit "$rc"
+          fi
+
+          echo "[3/3] bpf-headers & mac80211 compile (-j${BUILD_JOBS})"
+          make -j"${BUILD_JOBS}" \
+            package/kernel/bpf-headers/compile \
+            package/kernel/mac80211/compile \
+            V=s 2>&1 | tee ./logs/stage3-kmod.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            dump_logs "bpf-headers/mac80211"
+            tail -n 80 ./logs/stage3-kmod.log 2>/dev/null || true
+            exit "$rc"
+          fi
+
 
 
       - name: Collect Build Reports
