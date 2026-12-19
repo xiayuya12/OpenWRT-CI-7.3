@@ -1,0 +1,121 @@
+name: SBE1V1K Snapshot 7.3.9 Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: "Target kernel version"
+        required: true
+        default: "7.3.9"
+      kernel_patchver:
+        description: "OpenWrt KERNEL_PATCHVER (e.g. 7.3)"
+        required: true
+        default: "7.3"
+      linux_sha256:
+        description: "linux-7.3.9.tar.xz sha256 (optional if patching manually)"
+        required: false
+        default: ""
+      stage_only:
+        description: "Stop after target/linux/compile to verify kernel first"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-sbe1v1k-73:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
+          df -h
+
+      - name: Clone official OpenWrt Snapshot
+        run: |
+          git clone --depth=1 https://git.openwrt.org/openwrt/openwrt.git ~/openwrt
+          cd ~/openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Inspect qualcommbe kernel & prepare 7.3.9 bump
+        env:
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          KERNEL_PATCHVER: ${{ inputs.kernel_patchver }}
+          LINUX_SHA256: ${{ inputs.linux_sha256 }}
+        run: |
+          cd ~/openwrt
+          grep -nE "KERNEL_PATCHVER|KERNEL_TESTING_PATCHVER|LINUX_VERSION" target/linux/qualcommbe/Makefile || true
+          if [ -n "$LINUX_SHA256" ]; then
+            sed -i "s/^LINUX_KERNEL_HASH-.*/LINUX_KERNEL_HASH-${KERNEL_VERSION}:=${LINUX_SHA256}/" include/kernel-version.mk || true
+          fi
+          sed -i "s/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=${KERNEL_PATCHVER}/" target/linux/qualcommbe/Makefile || true
+          git diff target/linux/qualcommbe/Makefile include/kernel-version.mk || true
+
+      - name: Generate minimal askey_sbe1v1k .config
+        run: |
+          cd ~/openwrt
+          cat <<'EOF' > .config
+          CONFIG_TARGET_qualcommbe=y
+          CONFIG_TARGET_qualcommbe_ipq95xx=y
+          CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y
+          CONFIG_TESTING_KERNEL=y
+          CONFIG_PACKAGE_luci=y
+          EOF
+          make defconfig
+          grep -E "CONFIG_TARGET_qualcommbe|askey_sbe1v1k|KERNEL" .config | head -n 30
+
+      - name: Cache host tools & build staging
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/openwrt/dl
+            ~/openwrt/staging_dir/host
+            ~/openwrt/staging_dir/hostpkg
+            ~/openwrt/build_dir/host
+            ~/openwrt/build_dir/hostpkg
+          key: sbe1v1k-snap-73-${{ runner.os }}-${{ inputs.kernel_version }}-v1
+          restore-keys: |
+            sbe1v1k-snap-73-${{ runner.os }}-
+
+      - name: Staged compile (tools -> target/linux)
+        env:
+          STAGE_ONLY: ${{ inputs.stage_only }}
+        run: |
+          cd ~/openwrt
+          set -o pipefail
+          mkdir -p logs
+
+          HOST_JOBS=$(( $(nproc) > 4 ? 4 : $(nproc) ))
+          BUILD_JOBS=$(nproc)
+
+          make -j"${HOST_JOBS}" tools/compile V=s 2>&1 | tee logs/tools.log || {
+            tail -n 80 logs/tools.log
+            exit 1
+          }
+
+          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
+            echo "=== .rej patches ==="
+            find target/linux/qualcommbe -name "*.rej" || true
+            tail -n 100 logs/kernel.log
+            exit 1
+          }
+
+          if [ "$STAGE_ONLY" != "true" ]; then
+            make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log || {
+              find logs/package/kernel -name "*.txt" -exec tail -n 50 {} + 2>/dev/null || true
+              tail -n 100 logs/world.log
+              exit 1
+            }
+          fi
+
+      - name: Upload failure logs & .config
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbe1v1k-73-failure-logs
+          path: |
+            ~/openwrt/.config
+            ~/openwrt/logs/*.log
+            ~/openwrt/target/linux/qualcommbe/**/*.rej
