@@ -48,10 +48,24 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
           df -h
 
-      - name: Checkout repository
+      - name: Checkout test repo
         uses: actions/checkout@v4
         with:
-          path: openwrt
+          path: ci-repo
+
+      - name: Prepare OpenWrt source tree (single-repo fallback)
+        run: |
+          mkdir -p openwrt/logs
+          if [ -x ci-repo/scripts/feeds ]; then
+            cp -a ci-repo/. openwrt/
+          else
+            git clone --depth=1 https://git.openwrt.org/openwrt/openwrt.git openwrt-src
+            cp -a openwrt-src/. openwrt/
+            [ -f ci-repo/Scripts/Settings.sh ] && mkdir -p openwrt/Scripts && cp -f ci-repo/Scripts/Settings.sh openwrt/Scripts/Settings.sh
+            [ -f ci-repo/stage1-sbe1v1k.config ] && cp -f ci-repo/stage1-sbe1v1k.config openwrt/stage1-sbe1v1k.config
+            [ -f ci-repo/Config/stage1-sbe1v1k.config ] && cp -f ci-repo/Config/stage1-sbe1v1k.config openwrt/stage1-sbe1v1k.config
+          fi
+          test -x openwrt/scripts/feeds
 
       - name: Update and install feeds
         run: |
