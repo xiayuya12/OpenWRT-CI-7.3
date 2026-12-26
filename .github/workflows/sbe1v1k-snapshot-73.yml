@@ -207,3 +207,15 @@ jobs:
           path: |
             openwrt/.config
             openwrt/logs/**
+
+      - name: Upload RAM boot FIT & kernel binaries
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbe1v1k-73-ramboot-artifacts
+          if-no-files-found: ignore
+          path: |
+            openwrt/bin/targets/qualcommbe/ipq95xx/*initramfs*.itb
+            openwrt/bin/targets/qualcommbe/ipq95xx/*Image*
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/vmlinux
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/System.map
