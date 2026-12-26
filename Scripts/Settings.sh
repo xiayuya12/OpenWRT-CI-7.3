@@ -178,6 +178,7 @@ if [ "$SKIP_K73_INJECT" != "1" ] || [ ! -d "$PATCH_DIR" ]; then
   sed -i "s|KERNEL_TESTING_PATCHVER:=6\.18|KERNEL_TESTING_PATCHVER:=${TARGET_KVER_MAJOR}|g" target/linux/qualcommbe/Makefile
 
   rm -f "$PATCH_DIR"/0402-arm64-dts-qcom-ipq9574-add-pwm-node.patch \
+        "$PATCH_DIR"/0349-arm64-dts-qcom-Add-IPQ9574-RDP433-port-node.patch \
         "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch \
         "$PATCH_DIR"/*-arm64-dts-qcom-*ipq5332*.patch \
         "$PATCH_DIR"/*-arm64-dts-qcom-*IPQ5332*.patch \
