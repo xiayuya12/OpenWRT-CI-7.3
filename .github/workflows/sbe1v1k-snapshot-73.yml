@@ -151,7 +151,21 @@ jobs:
             tail -n 80 logs/tools.log
             exit 1
           }
+          make -j"${HOST_JOBS}" tools/compile V=s 2>&1 | tee logs/tools.log || {
+            tail -n 80 logs/tools.log
+            exit 1
+          }
 
+          make -j"${HOST_JOBS}" toolchain/compile V=s 2>&1 | tee logs/toolchain.log || {
+            tail -n 80 logs/toolchain.log
+            exit 1
+          }
+
+          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
+            find target/linux build_dir -name "*.rej" -exec cp --parents {} logs/rej/ 2>/dev/null || true
+            tail -n 100 logs/kernel.log
+            exit 1
+          }
           make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
             tail -n 100 logs/kernel.log
             exit 1
