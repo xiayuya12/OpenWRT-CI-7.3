@@ -130,7 +130,6 @@ jobs:
           set -o pipefail
           mkdir -p logs/rej
           make -j1 target/linux/prepare V=s 2>&1 | tee logs/prepare.log || {
-            find target/linux build_dir -name "*.rej" -exec cp --parents {} logs/rej/ 2>/dev/null || true
             grep -nE "Applying .* failed|Hunk #[0-9]+ FAILED|error:|FAILED" logs/prepare.log | tail -n 60 || true
             exit 1
           }
@@ -154,7 +153,6 @@ jobs:
           }
 
           make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
-            find target/linux build_dir -name "*.rej" -exec cp --parents {} logs/rej/ 2>/dev/null || true
             tail -n 100 logs/kernel.log
             exit 1
           }
@@ -162,6 +160,19 @@ jobs:
           if [ "$STAGE_ONLY" != "true" ]; then
             make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log
           fi
+
+      - name: Collect diagnostics (.rej patches & .config)
+        if: always()
+        run: |
+          [ -d openwrt ] || exit 0
+          cd openwrt
+          mkdir -p logs/rej
+          find . -path "./dl" -prune -o -path "./logs" -prune -o -name "*.rej" -print | while read -r rej; do
+            dest="logs/rej/${rej#./}"
+            mkdir -p "$(dirname "$dest")"
+            cp -f "$rej" "$dest"
+          done
+          [ -f .config ] && cp -f .config logs/config.dump || true
 
       - name: Upload logs, .config & .rej patches
         if: always()
