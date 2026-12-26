@@ -1,22 +1,38 @@
-name: SBE1V1K Snapshot 7.3.9 Probe
+name: SBE1V1K OpenWrt 7.3 Probe (Route 1)
 
 on:
   workflow_dispatch:
     inputs:
-      kernel_version:
-        description: "Target kernel version"
-        required: true
-        default: "7.3.9"
-      kernel_patchver:
-        description: "OpenWrt KERNEL_PATCHVER (e.g. 7.3)"
+      target_kver_major:
+        description: "Kernel major.minor (e.g. 7.3)"
         required: true
         default: "7.3"
+      target_kver_patch:
+        description: "Kernel patch suffix (e.g. .10 or .9)"
+        required: true
+        default: ".10"
       linux_sha256:
-        description: "linux-7.3.9.tar.xz sha256 (optional if patching manually)"
+        description: "Optional linux-7.3.x.tar.xz sha256 override"
         required: false
         default: ""
+      skip_k73_inject:
+        description: "Skip OpenW1700k patch/config overwrite during prepare audit"
+        type: boolean
+        default: true
+      enable_unsafe_k73_shims:
+        description: "Apply compile-only PPE/stub shims (OFF for boot verification)"
+        type: boolean
+        default: false
+      base_config:
+        description: "Repo config path (fallback to minimal sbe1v1k if missing)"
+        required: false
+        default: "stage1-sbe1v1k.config"
+      stop_after_prepare:
+        description: "Stop after target/linux/prepare to audit .rej patches"
+        type: boolean
+        default: true
       stage_only:
-        description: "Stop after target/linux/compile to verify kernel first"
+        description: "Stop after target/linux/compile (skip full world build)"
         type: boolean
         default: true
 
@@ -24,7 +40,7 @@ permissions:
   contents: read
 
 jobs:
-  build-sbe1v1k-73:
+  probe-sbe1v1k-73:
     runs-on: ubuntu-24.04
     steps:
       - name: Free disk space
@@ -32,61 +48,89 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
           df -h
 
-      - name: Clone official OpenWrt Snapshot
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: openwrt
+
+      - name: Update and install feeds
         run: |
-          git clone --depth=1 https://git.openwrt.org/openwrt/openwrt.git ~/openwrt
-          cd ~/openwrt
+          cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Inspect qualcommbe kernel & prepare 7.3.9 bump
+      - name: Prepare base .config
         env:
-          KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PATCHVER: ${{ inputs.kernel_patchver }}
-          LINUX_SHA256: ${{ inputs.linux_sha256 }}
+          BASE_CONFIG: ${{ inputs.base_config }}
         run: |
-          cd ~/openwrt
-          grep -nE "KERNEL_PATCHVER|KERNEL_TESTING_PATCHVER|LINUX_VERSION" target/linux/qualcommbe/Makefile || true
-          if [ -n "$LINUX_SHA256" ]; then
-            sed -i "s/^LINUX_KERNEL_HASH-.*/LINUX_KERNEL_HASH-${KERNEL_VERSION}:=${LINUX_SHA256}/" include/kernel-version.mk || true
-          fi
-          sed -i "s/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=${KERNEL_PATCHVER}/" target/linux/qualcommbe/Makefile || true
-          git diff target/linux/qualcommbe/Makefile include/kernel-version.mk || true
-
-      - name: Generate minimal askey_sbe1v1k .config
-        run: |
-          cd ~/openwrt
-          cat <<'EOF' > .config
+          cd openwrt
+          if [ -f "$BASE_CONFIG" ]; then
+            echo "Using repo config: $BASE_CONFIG"
+            cp "$BASE_CONFIG" .config
+          else
+            cat <<'EOF' > .config
           CONFIG_TARGET_qualcommbe=y
           CONFIG_TARGET_qualcommbe_ipq95xx=y
           CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y
           CONFIG_TESTING_KERNEL=y
-          CONFIG_PACKAGE_luci=y
           EOF
-          make defconfig
-          grep -E "CONFIG_TARGET_qualcommbe|askey_sbe1v1k|KERNEL" .config | head -n 30
+          fi
 
-      - name: Cache host tools & build staging
+      - name: Run Settings.sh Stage 1 (kernel & patch prep)
+        env:
+          TARGET_KVER_MAJOR: ${{ inputs.target_kver_major }}
+          TARGET_KVER_PATCH: ${{ inputs.target_kver_patch }}
+          LINUX_SHA256: ${{ inputs.linux_sha256 }}
+          SKIP_K73_INJECT: ${{ inputs.skip_k73_inject && '1' || '0' }}
+          ENABLE_UNSAFE_K73_SHIMS: ${{ inputs.enable_unsafe_k73_shims && '1' || '0' }}
+          WIFI_MLO_KEY: ${{ secrets.WIFI_MLO_KEY }}
+        run: |
+          cd openwrt
+          bash Scripts/Settings.sh
+
+      - name: Resolve .config & run Settings.sh Stage 2 lock
+        run: |
+          cd openwrt
+          make defconfig
+          bash Scripts/Settings.sh --lock-config
+          make defconfig
+
+      - name: Cache dl & host tools
         uses: actions/cache@v4
         with:
           path: |
-            ~/openwrt/dl
-            ~/openwrt/staging_dir/host
-            ~/openwrt/staging_dir/hostpkg
-            ~/openwrt/build_dir/host
-            ~/openwrt/build_dir/hostpkg
-          key: sbe1v1k-snap-73-${{ runner.os }}-${{ inputs.kernel_version }}-v1
+            openwrt/dl
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/build_dir/host
+            openwrt/build_dir/hostpkg
+          key: sbe1v1k-r1-${{ runner.os }}-${{ inputs.target_kver_major }}${{ inputs.target_kver_patch }}-v1
           restore-keys: |
-            sbe1v1k-snap-73-${{ runner.os }}-
+            sbe1v1k-r1-${{ runner.os }}-${{ inputs.target_kver_major }}-
 
-      - name: Staged compile (tools -> target/linux)
+      - name: Prepare kernel patches (target/linux/prepare)
+        env:
+          STOP_AFTER_PREPARE: ${{ inputs.stop_after_prepare }}
+        run: |
+          cd openwrt
+          set -o pipefail
+          mkdir -p logs/rej
+          make -j1 target/linux/prepare V=s 2>&1 | tee logs/prepare.log || {
+            find target/linux build_dir -name "*.rej" -exec cp --parents {} logs/rej/ 2>/dev/null || true
+            grep -nE "Applying .* failed|Hunk #[0-9]+ FAILED|error:|FAILED" logs/prepare.log | tail -n 60 || true
+            exit 1
+          }
+          if [ "$STOP_AFTER_PREPARE" = "true" ]; then
+            echo "target/linux/prepare passed (rej_count=0)."
+          fi
+
+      - name: Compile tools & kernel
+        if: ${{ !inputs.stop_after_prepare }}
         env:
           STAGE_ONLY: ${{ inputs.stage_only }}
         run: |
-          cd ~/openwrt
+          cd openwrt
           set -o pipefail
-          mkdir -p logs
-
           HOST_JOBS=$(( $(nproc) > 4 ? 4 : $(nproc) ))
           BUILD_JOBS=$(nproc)
 
@@ -96,26 +140,21 @@ jobs:
           }
 
           make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
-            echo "=== .rej patches ==="
-            find target/linux/qualcommbe -name "*.rej" || true
+            find target/linux build_dir -name "*.rej" -exec cp --parents {} logs/rej/ 2>/dev/null || true
             tail -n 100 logs/kernel.log
             exit 1
           }
 
           if [ "$STAGE_ONLY" != "true" ]; then
-            make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log || {
-              find logs/package/kernel -name "*.txt" -exec tail -n 50 {} + 2>/dev/null || true
-              tail -n 100 logs/world.log
-              exit 1
-            }
+            make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log
           fi
 
-      - name: Upload failure logs & .config
-        if: failure()
+      - name: Upload logs, .config & .rej patches
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sbe1v1k-73-failure-logs
+          name: sbe1v1k-r1-73-logs
+          if-no-files-found: ignore
           path: |
-            ~/openwrt/.config
-            ~/openwrt/logs/*.log
-            ~/openwrt/target/linux/qualcommbe/**/*.rej
+            openwrt/.config
+            openwrt/logs/**
