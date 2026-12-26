@@ -183,6 +183,7 @@ if [ "$SKIP_K73_INJECT" != "1" ] || [ ! -d "$PATCH_DIR" ]; then
         "$PATCH_DIR"/0400*pwm*IPQ6018*.patch \
         "$PATCH_DIR"/0401-pwm-driver-for-qualcomm-ipq6018-pwm-block.patch \
         "$PATCH_DIR"/0401*ipq6018*pwm*.patch \
+        "$PATCH_DIR"/0403-pwm-fix-period-calculation.patch \
         "$PATCH_DIR"/0349-arm64-dts-qcom-Add-IPQ9574-RDP433-port-node.patch \
         "$PATCH_DIR"/0349-arm64-dts-ipq9574-rdp433-ports.patch \
         "$PATCH_DIR"/0350-arm64-dts-qcom-add-AQR-NVMEM-node-for-IPQ9574-RDP433.patch \
