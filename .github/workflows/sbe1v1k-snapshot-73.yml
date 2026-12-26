@@ -203,6 +203,7 @@ jobs:
         with:
           name: sbe1v1k-r1-73-logs
           if-no-files-found: ignore
+          include-hidden-files: true
           path: |
             openwrt/.config
             openwrt/logs/**
