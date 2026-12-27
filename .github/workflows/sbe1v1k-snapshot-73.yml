@@ -35,6 +35,10 @@ on:
         description: "Stop after target/linux/compile (skip full world build)"
         type: boolean
         default: true
+      diagnostic_probes:
+        description: "Instrument 7.3.10 early boot, clocks, watchdog and PPE handoff"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -191,10 +195,23 @@ jobs:
             echo "target/linux/prepare passed (rej_count=0)."
           fi
 
+      - name: Install 7.3.10 early-boot/clock/watchdog/PPE diagnostic probes
+        if: ${{ !inputs.stop_after_prepare }}
+        env:
+          DIAG_PROBES: ${{ inputs.diagnostic_probes && '1' || '0' }}
+        run: |
+          cd openwrt
+          if [ "${DIAG_PROBES}" = "1" ]; then
+            python3 "${GITHUB_WORKSPACE}/ci-repo/diag_k73_probes.py" "$PWD"
+          else
+            echo "DIAG_PROBES=0, skipping diagnostic probes"
+          fi
+
       - name: Compile tools, toolchain & kernel
         if: ${{ !inputs.stop_after_prepare }}
         env:
           STAGE_ONLY: ${{ inputs.stage_only }}
+          DIAG_PROBES: ${{ inputs.diagnostic_probes && '1' || '0' }}
         run: |
           cd openwrt
           set -o pipefail
@@ -229,6 +246,35 @@ jobs:
             tail -n 100 logs/kernel.log
             exit 1
           }
+
+          if [ "${DIAG_PROBES}" = "1" ]; then
+            KERNEL_VMLINUX="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/vmlinux)"
+            KERNEL_PPE_KO="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/drivers/net/ethernet/qualcomm/ppe/qcom-ppe.ko)"
+            test -f "$KERNEL_VMLINUX"
+            test -f "$KERNEL_PPE_KO"
+            for marker in \
+              "SBE1V1K_DIAG: gcc probe enter" \
+              "SBE1V1K_DIAG: apss_pll probe enter" \
+              "SBE1V1K_DIAG: cmn_pll probe enter" \
+              "SBE1V1K_DIAG: nsscc probe enter" \
+              "SBE1V1K_DIAG: qcom_wdt probe enter" \
+              "earlycon console=ttyMSM0,115200n8"; do
+              grep -aFq "$marker" "$KERNEL_VMLINUX" || {
+                echo "ERROR: diagnostic marker missing from vmlinux: $marker"
+                exit 1
+              }
+            done
+            for marker in \
+              "SBE1V1K_DIAG: qcom_ppe_probe enter" \
+              "SBE1V1K_DIAG: edma_setup enter" \
+              "SBE1V1K_DIAG: edma_port_setup enter"; do
+              grep -aFq "$marker" "$KERNEL_PPE_KO" || {
+                echo "ERROR: diagnostic marker missing from qcom-ppe.ko: $marker"
+                exit 1
+              }
+            done
+            echo "DIAG_PROBES verified in vmlinux and qcom-ppe.ko"
+          fi
 
           make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile V=s 2>&1 | tee logs/min-rootfs.log
           make -j"${BUILD_JOBS}" package/install V=s 2>&1 | tee -a logs/min-rootfs.log
@@ -266,6 +312,11 @@ jobs:
             cp -f "$rej" "$dest"
           done
           [ -f .config ] && cp -f .config logs/config.dump || true
+          KERNEL_DIR="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10)"
+          if [ -f "${KERNEL_DIR}/.config" ]; then
+            cp -f "${KERNEL_DIR}/.config" logs/kernel.config
+            grep -nE "CONFIG_CMDLINE|CONFIG_SERIAL_EARLYCON|CONFIG_SERIAL_MSM|CONFIG_QCOM_PPE|CONFIG_QCOM_WDT|CONFIG_COMMON_CLK_QCOM|CONFIG_QCOM_SMEM|CONFIG_QCOM_SMD_RPM|CONFIG_QCOM_RPM|CONFIG_INTERCONNECT|CONFIG_ARM_PSCI" logs/kernel.config > logs/kernel-config-diag.txt 2>/dev/null || true
+          fi
 
       - name: Upload logs, .config & .rej patches
         if: always()
