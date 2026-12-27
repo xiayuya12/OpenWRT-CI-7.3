@@ -109,6 +109,16 @@ jobs:
           bash Scripts/Settings.sh --lock-config
           make defconfig
 
+      - name: Disable kmod-gpio-button-hotplug for 7.3
+        run: |
+          cd openwrt
+          sed -i \
+            -e 's/^CONFIG_DEFAULT_kmod-gpio-button-hotplug=y/# CONFIG_DEFAULT_kmod-gpio-button-hotplug is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-gpio-button-hotplug=y/# CONFIG_PACKAGE_kmod-gpio-button-hotplug is not set/' \
+            .config
+          make defconfig
+          grep -n "gpio-button-hotplug" .config || true
+
       - name: Cache dl, host tools & toolchain
         uses: actions/cache@v4
         with:
