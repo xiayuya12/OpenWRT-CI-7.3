@@ -230,10 +230,10 @@ jobs:
             exit 1
           }
 
-          ROOTFS_DIR="$(echo build_dir/target-*/root-qualcommbe | awk '{print $1}')"
           make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile V=s 2>&1 | tee logs/min-rootfs.log
           make -j"${BUILD_JOBS}" package/install V=s 2>&1 | tee -a logs/min-rootfs.log
 
+          ROOTFS_DIR="$(echo build_dir/target-*/root-qualcommbe | awk '{print $1}')"
           test -n "$ROOTFS_DIR" && test -d "$ROOTFS_DIR"
           FILE_COUNT=$(find "$ROOTFS_DIR" -type f -o -type l | wc -l)
           echo "root-qualcommbe entry count: ${FILE_COUNT}"
