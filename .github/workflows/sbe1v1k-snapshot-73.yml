@@ -147,6 +147,23 @@ jobs:
             exit 1
           fi
 
+      - name: Patch kmod-libphy for 7.3 (drop obsolete mdio-bus.ko)
+        run: |
+          cd openwrt
+          echo "=== netdevices.mk mdio-bus references before ==="
+          grep -nC 4 "mdio-bus" package/kernel/linux/modules/netdevices.mk || true
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("package/kernel/linux/modules/netdevices.mk")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("       $(LINUX_DIR)/drivers/net/phy/mdio-bus.ko \\\n", "")
+          text = text.replace(" $(LINUX_DIR)/drivers/net/phy/mdio-bus.ko", "")
+          text = text.replace("libphy mdio-bus,1", "libphy,1")
+          p.write_text(text, encoding="utf-8")
+          PY
+          echo "=== netdevices.mk mdio-bus references after ==="
+          grep -n "mdio-bus" package/kernel/linux/modules/netdevices.mk || true
+
       - name: Cache dl, host tools & toolchain
         uses: actions/cache@v4
         with:
@@ -212,23 +229,6 @@ jobs:
             tail -n 100 logs/kernel.log
             exit 1
           }
-
-          KERNEL_CONFIG="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/.config)"
-          echo "=== kernel MDIO/PHY config before rewrite ==="
-          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
-          sed -n '205,235p' package/kernel/linux/modules/netdevices.mk
-          sed -i -e 's/^CONFIG_MDIO_BUS=y/CONFIG_MDIO_BUS=m/' "$KERNEL_CONFIG"
-          echo "=== kernel MDIO/PHY config after rewrite ==="
-          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
-
-          echo "=== [$(date -u +%H:%M:%S)] target/linux/compile (rebuild after MDIO_BUS=m) ==="
-          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee -a logs/kernel.log || {
-            tail -n 100 logs/kernel.log
-            exit 1
-          }
-          echo "=== kernel MDIO/PHY config after rebuild ==="
-          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
-          ls -l build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/drivers/net/phy/*.ko 2>/dev/null || true
 
           ROOTFS_DIR="$(echo build_dir/target-*/root-qualcommbe | awk '{print $1}')"
           make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile V=s 2>&1 | tee logs/min-rootfs.log
