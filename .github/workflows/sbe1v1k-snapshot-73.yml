@@ -119,6 +119,17 @@ jobs:
           make defconfig
           grep -n "gpio-button-hotplug" .config || true
 
+      - name: Disable kmod-crypto-sha3 for 7.3
+        run: |
+          cd openwrt
+          sed -i \
+            -e 's/^CONFIG_DEFAULT_kmod-crypto-sha3=y/# CONFIG_DEFAULT_kmod-crypto-sha3 is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=y/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=m/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
+            .config
+          make defconfig
+          grep -n "kmod-crypto-sha3" .config || true
+
       - name: Cache dl, host tools & toolchain
         uses: actions/cache@v4
         with:
