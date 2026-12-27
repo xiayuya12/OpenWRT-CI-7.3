@@ -213,6 +213,23 @@ jobs:
             exit 1
           }
 
+          KERNEL_CONFIG="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/.config)"
+          echo "=== kernel MDIO/PHY config before rewrite ==="
+          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
+          sed -n '205,235p' package/kernel/linux/modules/netdevices.mk
+          sed -i -e 's/^CONFIG_MDIO_BUS=y/CONFIG_MDIO_BUS=m/' "$KERNEL_CONFIG"
+          echo "=== kernel MDIO/PHY config after rewrite ==="
+          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
+
+          echo "=== [$(date -u +%H:%M:%S)] target/linux/compile (rebuild after MDIO_BUS=m) ==="
+          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee -a logs/kernel.log || {
+            tail -n 100 logs/kernel.log
+            exit 1
+          }
+          echo "=== kernel MDIO/PHY config after rebuild ==="
+          grep -nE "CONFIG_MDIO_BUS|CONFIG_PHYLIB|CONFIG_FIXED_PHY" "$KERNEL_CONFIG" | head -n 30 || true
+          ls -l build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/drivers/net/phy/*.ko 2>/dev/null || true
+
           ROOTFS_DIR="$(echo build_dir/target-*/root-qualcommbe | awk '{print $1}')"
           make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile V=s 2>&1 | tee logs/min-rootfs.log
           make -j"${BUILD_JOBS}" package/install V=s 2>&1 | tee -a logs/min-rootfs.log
