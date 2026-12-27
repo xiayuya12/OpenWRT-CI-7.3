@@ -175,6 +175,12 @@ jobs:
             exit 1
           }
 
+          make -j"${BUILD_JOBS}" target/linux/install V=s 2>&1 | tee logs/kernel-install.log || {
+            tail -n 100 logs/kernel-install.log
+            exit 1
+          }
+          ls -lh bin/targets/qualcommbe/ipq95xx/ 2>/dev/null || true
+         
           if [ "$STAGE_ONLY" != "true" ]; then
             echo "=== [$(date -u +%H:%M:%S)] world build (j=${BUILD_JOBS}) ==="
             make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log || {
@@ -216,6 +222,8 @@ jobs:
           if-no-files-found: ignore
           path: |
             openwrt/bin/targets/qualcommbe/ipq95xx/*initramfs*.itb
+            openwrt/bin/targets/qualcommbe/ipq95xx/*fit*.itb
             openwrt/bin/targets/qualcommbe/ipq95xx/*Image*
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/arch/arm64/boot/Image
             openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/vmlinux
             openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/System.map
