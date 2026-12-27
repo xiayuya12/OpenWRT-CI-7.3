@@ -125,7 +125,15 @@ jobs:
           sed -i \
             -e 's/^CONFIG_DEFAULT_kmod-ath12k=y/# CONFIG_DEFAULT_kmod-ath12k is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-ath12k=y/# CONFIG_PACKAGE_kmod-ath12k is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-ath=y/# CONFIG_PACKAGE_kmod-ath is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-cfg80211=y/# CONFIG_PACKAGE_kmod-cfg80211 is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-mac80211=y/# CONFIG_PACKAGE_kmod-mac80211 is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-gcm=y/# CONFIG_PACKAGE_kmod-crypto-gcm is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-ccm=y/# CONFIG_PACKAGE_kmod-crypto-ccm is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-ctr=y/# CONFIG_PACKAGE_kmod-crypto-ctr is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-seqiv=y/# CONFIG_PACKAGE_kmod-crypto-seqiv is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-geniv=y/# CONFIG_PACKAGE_kmod-crypto-geniv is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-crypto-rng=y/# CONFIG_PACKAGE_kmod-crypto-rng is not set/' \
             -e 's/^CONFIG_DEFAULT_kmod-crypto-sha3=y/# CONFIG_DEFAULT_kmod-crypto-sha3 is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=y/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=m/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
