@@ -119,16 +119,23 @@ jobs:
           make defconfig
           grep -n "gpio-button-hotplug" .config || true
 
-      - name: Disable kmod-crypto-sha3 for 7.3
+      - name: Disable kmod-ath12k/mac80211 chain selecting kmod-crypto-sha3 for 7.3
         run: |
           cd openwrt
           sed -i \
+            -e 's/^CONFIG_DEFAULT_kmod-ath12k=y/# CONFIG_DEFAULT_kmod-ath12k is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-ath12k=y/# CONFIG_PACKAGE_kmod-ath12k is not set/' \
+            -e 's/^CONFIG_PACKAGE_kmod-mac80211=y/# CONFIG_PACKAGE_kmod-mac80211 is not set/' \
             -e 's/^CONFIG_DEFAULT_kmod-crypto-sha3=y/# CONFIG_DEFAULT_kmod-crypto-sha3 is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=y/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
             -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=m/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
             .config
           make defconfig
-          grep -n "kmod-crypto-sha3" .config || true
+          grep -nE "kmod-(ath12k|ath|mac80211|cfg80211|crypto-(gcm|ccm|ctr|seqiv|geniv|rng|sha3))=|^# CONFIG_PACKAGE_kmod-(ath12k|mac80211|crypto-sha3) " .config || true
+          if grep -q '^CONFIG_PACKAGE_kmod-crypto-sha3=y' .config; then
+            echo "ERROR: kmod-crypto-sha3 is still enabled after defconfig"
+            exit 1
+          fi
 
       - name: Cache dl, host tools & toolchain
         uses: actions/cache@v4
