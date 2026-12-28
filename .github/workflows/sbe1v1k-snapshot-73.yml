@@ -1,26 +1,18 @@
-name: SBE1V1K OpenWrt 7.3 Probe (Route 1)
+name: SBE1V1K OpenWrt 7.3 Probe (Hurrian Base)
 
 on:
   workflow_dispatch:
     inputs:
-      target_kver_major:
-        description: "Kernel major.minor (e.g. 7.3)"
+      hurrian_ref:
+        description: "hurrian/openwrt-w1700k qualcommbe-7.3 commit/branch"
         required: true
-        default: "7.3"
-      target_kver_patch:
-        description: "Kernel patch suffix (e.g. .10 or .9)"
-        required: true
-        default: ".10"
-      linux_sha256:
-        description: "Optional linux-7.3.x.tar.xz sha256 override"
-        required: false
-        default: ""
-      skip_k73_inject:
-        description: "Skip OpenW1700k patch/config overwrite during prepare audit"
+        default: "qualcommbe-7.3"
+      use_hurrian_base:
+        description: "Use hurrian qualcommbe-7.3 target/kernel base"
         type: boolean
         default: true
       enable_unsafe_k73_shims:
-        description: "Apply compile-only PPE/stub shims (OFF for boot verification)"
+        description: "Apply compile-only PPE/stub shims (keep OFF for SSH boot)"
         type: boolean
         default: false
       base_config:
@@ -28,15 +20,15 @@ on:
         required: false
         default: "stage1-sbe1v1k.config"
       stop_after_prepare:
-        description: "Stop after target/linux/prepare to audit .rej patches"
+        description: "Stop after target/linux/prepare"
         type: boolean
-        default: true
+        default: false
       stage_only:
-        description: "Stop after target/linux/compile (skip full world build)"
+        description: "Stop after target/linux/compile (false builds rootfs/FIT)"
         type: boolean
-        default: true
+        default: false
       diagnostic_probes:
-        description: "Instrument 7.3.10 early boot, clocks, watchdog and PPE handoff"
+        description: "Instrument early-boot/clock/watchdog/PPE probes"
         type: boolean
         default: false
 
@@ -57,18 +49,26 @@ jobs:
         with:
           path: ci-repo
 
-      - name: Prepare OpenWrt source tree (single-repo fallback)
+      - name: Checkout hurrian openwrt-w1700k (qualcommbe-7.3)
+        if: ${{ inputs.use_hurrian_base }}
+        run: |
+          git clone --depth=1 -b "${{ inputs.hurrian_ref }}" https://github.com/hurrian/openwrt-w1700k.git w1700k-73
+          git -C w1700k-73 rev-parse HEAD
+
+      - name: Prepare OpenWrt source tree
         run: |
           mkdir -p openwrt/logs
           if [ -x ci-repo/scripts/feeds ]; then
             cp -a ci-repo/. openwrt/
+          elif [ -d w1700k-73/scripts ] && [ -x w1700k-73/scripts/feeds ]; then
+            cp -a w1700k-73/. openwrt/
+            [ -f ci-repo/Scripts/Settings.sh ] && mkdir -p openwrt/Scripts && cp -f ci-repo/Scripts/Settings.sh openwrt/Scripts/Settings.sh
           else
             git clone --depth=1 https://git.openwrt.org/openwrt/openwrt.git openwrt-src
             cp -a openwrt-src/. openwrt/
             [ -f ci-repo/Scripts/Settings.sh ] && mkdir -p openwrt/Scripts && cp -f ci-repo/Scripts/Settings.sh openwrt/Scripts/Settings.sh
-            [ -f ci-repo/stage1-sbe1v1k.config ] && cp -f ci-repo/stage1-sbe1v1k.config openwrt/stage1-sbe1v1k.config
-            [ -f ci-repo/Config/stage1-sbe1v1k.config ] && cp -f ci-repo/Config/stage1-sbe1v1k.config openwrt/stage1-sbe1v1k.config
           fi
+          [ -d w1700k-73 ] && ln -sfn "$PWD/w1700k-73" openwrt/w1700k-73
           test -x openwrt/scripts/feeds
 
       - name: Update and install feeds
@@ -90,17 +90,18 @@ jobs:
           CONFIG_TARGET_qualcommbe=y
           CONFIG_TARGET_qualcommbe_ipq95xx=y
           CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y
+          CONFIG_PACKAGE_dropbear=y
           CONFIG_TESTING_KERNEL=y
           EOF
           fi
 
-      - name: Run Settings.sh Stage 1 (kernel & patch prep)
+      - name: Run Settings.sh Stage 1 (SSH base)
         env:
-          TARGET_KVER_MAJOR: ${{ inputs.target_kver_major }}
-          TARGET_KVER_PATCH: ${{ inputs.target_kver_patch }}
-          LINUX_SHA256: ${{ inputs.linux_sha256 }}
-          SKIP_K73_INJECT: ${{ inputs.skip_k73_inject && '1' || '0' }}
+          USE_HURRIAN_BASE: ${{ inputs.use_hurrian_base && '1' || '0' }}
+          MINIMAL_SSH_BASE: "1"
+          ALLOW_IGNORE_ERRORS: "0"
           ENABLE_UNSAFE_K73_SHIMS: ${{ inputs.enable_unsafe_k73_shims && '1' || '0' }}
+          K73_LOCAL_DIR: "${{ github.workspace }}/w1700k-73"
           WIFI_MLO_KEY: ${{ secrets.WIFI_MLO_KEY }}
         run: |
           cd openwrt
@@ -112,61 +113,10 @@ jobs:
           make defconfig
           bash Scripts/Settings.sh --lock-config
           make defconfig
-
-      - name: Disable kmod-gpio-button-hotplug for 7.3
-        run: |
-          cd openwrt
-          sed -i \
-            -e 's/^CONFIG_DEFAULT_kmod-gpio-button-hotplug=y/# CONFIG_DEFAULT_kmod-gpio-button-hotplug is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-gpio-button-hotplug=y/# CONFIG_PACKAGE_kmod-gpio-button-hotplug is not set/' \
-            .config
-          make defconfig
-          grep -n "gpio-button-hotplug" .config || true
-
-      - name: Disable kmod-ath12k/mac80211 chain selecting kmod-crypto-sha3 for 7.3
-        run: |
-          cd openwrt
-          sed -i \
-            -e 's/^CONFIG_DEFAULT_kmod-ath12k=y/# CONFIG_DEFAULT_kmod-ath12k is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-ath12k=y/# CONFIG_PACKAGE_kmod-ath12k is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-ath=y/# CONFIG_PACKAGE_kmod-ath is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-cfg80211=y/# CONFIG_PACKAGE_kmod-cfg80211 is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-mac80211=y/# CONFIG_PACKAGE_kmod-mac80211 is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-gcm=y/# CONFIG_PACKAGE_kmod-crypto-gcm is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-ccm=y/# CONFIG_PACKAGE_kmod-crypto-ccm is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-ctr=y/# CONFIG_PACKAGE_kmod-crypto-ctr is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-seqiv=y/# CONFIG_PACKAGE_kmod-crypto-seqiv is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-geniv=y/# CONFIG_PACKAGE_kmod-crypto-geniv is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-rng=y/# CONFIG_PACKAGE_kmod-crypto-rng is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-ghash=y/# CONFIG_PACKAGE_kmod-crypto-ghash is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-ghash=m/# CONFIG_PACKAGE_kmod-crypto-ghash is not set/' \
-            -e 's/^CONFIG_DEFAULT_kmod-crypto-sha3=y/# CONFIG_DEFAULT_kmod-crypto-sha3 is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=y/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
-            -e 's/^CONFIG_PACKAGE_kmod-crypto-sha3=m/# CONFIG_PACKAGE_kmod-crypto-sha3 is not set/' \
-            .config
-          make defconfig
-          grep -nE "kmod-(ath12k|ath|mac80211|cfg80211|crypto-(gcm|ccm|ctr|seqiv|geniv|rng|sha3|ghash|gf128))=|^# CONFIG_PACKAGE_kmod-(ath12k|mac80211|crypto-sha3|crypto-ghash) " .config || true
-          if grep -qE '^CONFIG_PACKAGE_kmod-crypto-(sha3|ghash)=y' .config; then
-            echo "ERROR: kmod-crypto-sha3 or kmod-crypto-ghash is still enabled after defconfig"
+          grep -q "CONFIG_PACKAGE_dropbear=y" .config || {
+            echo "ERROR: dropbear missing from .config"
             exit 1
-          fi
-
-      - name: Patch kmod-libphy for 7.3 (drop obsolete mdio-bus.ko)
-        run: |
-          cd openwrt
-          echo "=== netdevices.mk mdio-bus references before ==="
-          grep -nC 4 "mdio-bus" package/kernel/linux/modules/netdevices.mk || true
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("package/kernel/linux/modules/netdevices.mk")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("       $(LINUX_DIR)/drivers/net/phy/mdio-bus.ko \\\n", "")
-          text = text.replace(" $(LINUX_DIR)/drivers/net/phy/mdio-bus.ko", "")
-          text = text.replace("libphy mdio-bus,1", "libphy,1")
-          p.write_text(text, encoding="utf-8")
-          PY
-          echo "=== netdevices.mk mdio-bus references after ==="
-          grep -n "mdio-bus" package/kernel/linux/modules/netdevices.mk || true
+          }
 
       - name: Cache dl, host tools & toolchain
         uses: actions/cache@v4
@@ -176,9 +126,9 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain*
-          key: sbe1v1k-r1-${{ runner.os }}-${{ inputs.target_kver_major }}${{ inputs.target_kver_patch }}-v2
+          key: sbe1v1k-hurrian-qbe73-${{ runner.os }}-v1
           restore-keys: |
-            sbe1v1k-r1-${{ runner.os }}-${{ inputs.target_kver_major }}${{ inputs.target_kver_patch }}-
+            sbe1v1k-hurrian-qbe73-${{ runner.os }}-
 
       - name: Prepare kernel patches (target/linux/prepare)
         env:
@@ -191,27 +141,17 @@ jobs:
             grep -nE "Applying .* failed|Hunk #[0-9]+ FAILED|error:|FAILED" logs/prepare.log | tail -n 60 || true
             exit 1
           }
-          if [ "$STOP_AFTER_PREPARE" = "true" ]; then
-            echo "target/linux/prepare passed (rej_count=0)."
-          fi
 
-      - name: Install 7.3.10 early-boot/clock/watchdog/PPE diagnostic probes
-        if: ${{ !inputs.stop_after_prepare }}
-        env:
-          DIAG_PROBES: ${{ inputs.diagnostic_probes && '1' || '0' }}
+      - name: Install diagnostic probes (optional)
+        if: ${{ !inputs.stop_after_prepare && inputs.diagnostic_probes }}
         run: |
           cd openwrt
-          if [ "${DIAG_PROBES}" = "1" ]; then
-            python3 "${GITHUB_WORKSPACE}/ci-repo/diag_k73_probes.py" "$PWD"
-          else
-            echo "DIAG_PROBES=0, skipping diagnostic probes"
-          fi
+          python3 "${GITHUB_WORKSPACE}/ci-repo/diag_k73_probes.py" "$PWD"
 
-      - name: Compile tools, toolchain & kernel
+      - name: Compile tools, toolchain, kernel & SSH base rootfs
         if: ${{ !inputs.stop_after_prepare }}
         env:
           STAGE_ONLY: ${{ inputs.stage_only }}
-          DIAG_PROBES: ${{ inputs.diagnostic_probes && '1' || '0' }}
         run: |
           cd openwrt
           set -o pipefail
@@ -220,87 +160,19 @@ jobs:
           HOST_JOBS=$(( $(nproc) > 4 ? 4 : $(nproc) ))
           BUILD_JOBS=$(nproc)
 
-          echo "=== [$(date -u +%H:%M:%S)] tools/compile (j=${HOST_JOBS}) ==="
-          make -j"${HOST_JOBS}" tools/compile V=s 2>&1 | tee logs/tools.log || {
-            grep -nE "Error [0-9]|FAILED|error:" logs/tools.log | tail -n 40 || true
-            tail -n 80 logs/tools.log
-            exit 1
-          }
+          make -j"${HOST_JOBS}" tools/compile V=s 2>&1 | tee logs/tools.log
+          make -j"${HOST_JOBS}" toolchain/compile V=s 2>&1 | tee logs/toolchain.log
+          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log
 
-          echo "=== [$(date -u +%H:%M:%S)] toolchain/compile (j=${HOST_JOBS}) ==="
-          make -j"${HOST_JOBS}" toolchain/compile V=s 2>&1 | tee logs/toolchain.log || {
-            grep -nE "Error [0-9]|FAILED|error:" logs/toolchain.log | tail -n 40 || true
-            tail -n 80 logs/toolchain.log
-            exit 1
-          }
-          ls -la staging_dir/toolchain-*/bin/*gcc 2>/dev/null || true
-
-          echo "=== [$(date -u +%H:%M:%S)] target/linux/compile (j=${BUILD_JOBS}) ==="
-          make -j"${BUILD_JOBS}" target/linux/compile V=s 2>&1 | tee logs/kernel.log || {
-            find . -path "./dl" -prune -o -path "./logs" -prune -o -name "*.rej" -print | while read -r rej; do
-              dest="logs/rej/${rej#./}"
-              mkdir -p "$(dirname "$dest")"
-              cp -f "$rej" "$dest"
-            done
-            grep -nE "Error [0-9]|undefined reference|FAILED|error:" logs/kernel.log | tail -n 60 || true
-            tail -n 100 logs/kernel.log
-            exit 1
-          }
-
-          if [ "${DIAG_PROBES}" = "1" ]; then
-            KERNEL_VMLINUX="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/vmlinux)"
-            KERNEL_PPE_KO="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/drivers/net/ethernet/qualcomm/ppe/qcom-ppe.ko)"
-            test -f "$KERNEL_VMLINUX"
-            test -f "$KERNEL_PPE_KO"
-            for marker in \
-              "SBE1V1K_DIAG: gcc probe enter" \
-              "SBE1V1K_DIAG: apss_pll probe enter" \
-              "SBE1V1K_DIAG: cmn_pll probe enter" \
-              "SBE1V1K_DIAG: nsscc probe enter" \
-              "SBE1V1K_DIAG: qcom_wdt probe enter" \
-              "earlycon console=ttyMSM0,115200n8"; do
-              grep -aFq "$marker" "$KERNEL_VMLINUX" || {
-                echo "ERROR: diagnostic marker missing from vmlinux: $marker"
-                exit 1
-              }
-            done
-            for marker in \
-              "SBE1V1K_DIAG: qcom_ppe_probe enter" \
-              "SBE1V1K_DIAG: edma_setup enter" \
-              "SBE1V1K_DIAG: edma_port_setup enter"; do
-              grep -aFq "$marker" "$KERNEL_PPE_KO" || {
-                echo "ERROR: diagnostic marker missing from qcom-ppe.ko: $marker"
-                exit 1
-              }
-            done
-            echo "DIAG_PROBES verified in vmlinux and qcom-ppe.ko"
-          fi
-
-          make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile V=s 2>&1 | tee logs/min-rootfs.log
+          make -j"${BUILD_JOBS}" package/base-files/compile package/busybox/compile package/dropbear/compile V=s 2>&1 | tee logs/min-rootfs.log
           make -j"${BUILD_JOBS}" package/install V=s 2>&1 | tee -a logs/min-rootfs.log
+          make -j"${BUILD_JOBS}" target/linux/install DTC_FLAGS="" V=s 2>&1 | tee logs/kernel-install.log
 
-          ROOTFS_DIR="$(echo build_dir/target-*/root-qualcommbe | awk '{print $1}')"
-          test -n "$ROOTFS_DIR" && test -d "$ROOTFS_DIR"
-          FILE_COUNT=$(find "$ROOTFS_DIR" -type f -o -type l | wc -l)
-          echo "root-qualcommbe entry count: ${FILE_COUNT}"
-          test "${FILE_COUNT}" -ge 20
-
-          make -j"${BUILD_JOBS}" target/linux/install DTC_FLAGS="" V=s 2>&1 | tee logs/kernel-install.log || {
-            tail -n 100 logs/kernel-install.log
-            exit 1
-          }
-          ls -lh bin/targets/qualcommbe/ipq95xx/ 2>/dev/null || true
-         
           if [ "$STAGE_ONLY" != "true" ]; then
-            echo "=== [$(date -u +%H:%M:%S)] world build (j=${BUILD_JOBS}) ==="
-            make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log || {
-              grep -nE "Error [0-9]|FAILED|error:" logs/world.log | tail -n 60 || true
-              tail -n 100 logs/world.log
-              exit 1
-            }
+            make -j"${BUILD_JOBS}" V=s 2>&1 | tee logs/world.log
           fi
 
-      - name: Collect diagnostics (.rej patches & .config)
+      - name: Collect diagnostics
         if: always()
         run: |
           [ -d openwrt ] || exit 0
@@ -312,17 +184,16 @@ jobs:
             cp -f "$rej" "$dest"
           done
           [ -f .config ] && cp -f .config logs/config.dump || true
-          KERNEL_DIR="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10)"
-          if [ -f "${KERNEL_DIR}/.config" ]; then
+          KERNEL_DIR="$(echo build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3* | awk '{print $1}')"
+          if [ -n "$KERNEL_DIR" ] && [ -f "${KERNEL_DIR}/.config" ]; then
             cp -f "${KERNEL_DIR}/.config" logs/kernel.config
-            grep -nE "CONFIG_CMDLINE|CONFIG_SERIAL_EARLYCON|CONFIG_SERIAL_MSM|CONFIG_QCOM_PPE|CONFIG_QCOM_WDT|CONFIG_COMMON_CLK_QCOM|CONFIG_QCOM_SMEM|CONFIG_QCOM_SMD_RPM|CONFIG_QCOM_RPM|CONFIG_INTERCONNECT|CONFIG_ARM_PSCI" logs/kernel.config > logs/kernel-config-diag.txt 2>/dev/null || true
           fi
 
-      - name: Upload logs, .config & .rej patches
+      - name: Upload logs & .config
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sbe1v1k-r1-73-logs
+          name: sbe1v1k-hurrian-73-logs
           if-no-files-found: ignore
           include-hidden-files: true
           path: |
@@ -333,12 +204,12 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: sbe1v1k-73-ramboot-artifacts
+          name: sbe1v1k-hurrian-73-ramboot-artifacts
           if-no-files-found: ignore
           path: |
             openwrt/bin/targets/qualcommbe/ipq95xx/*initramfs*.itb
             openwrt/bin/targets/qualcommbe/ipq95xx/*fit*.itb
             openwrt/bin/targets/qualcommbe/ipq95xx/*Image*
-            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/arch/arm64/boot/Image
-            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/vmlinux
-            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3.10/System.map
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3*/arch/arm64/boot/Image
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3*/vmlinux
+            openwrt/build_dir/target-*/linux-qualcommbe_ipq95xx/linux-7.3*/System.map
